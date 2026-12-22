@@ -545,6 +545,11 @@ app.get('/api/school/fees', requireAuth, (req: AuthedRequest, res: Response) => 
   res.json(db.fees.filter(f => f.tenantId === tenantId));
 });
 
+// Healthcheck for Render & container orchestrators
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ status: 'ok' });
+});
+
 // Vite middleware integration in dev mode
 if (process.env.NODE_ENV !== 'production') {
   const { createServer: createViteServer } = await import('vite');
@@ -559,7 +564,7 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`IA academy Multi-Tenant SaaS Backend running on http://localhost:${PORT}`);
 });
