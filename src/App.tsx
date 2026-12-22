@@ -43,7 +43,9 @@ import type {
   TimetableEntry,
   VideoMeeting,
   AttendanceRecord,
+  AttendanceStatus,
   Homework,
+  ClassSyllabus,
   ExamResult,
   FeeInvoice,
   NotificationItem,
@@ -67,6 +69,7 @@ import {
   initialVideoMeetings,
   initialAttendance,
   initialHomework,
+  initialSyllabus,
   initialExamResults,
   initialFees,
   initialNotifications,
@@ -77,6 +80,41 @@ import { SubscriptionsManager } from './components/platform/SubscriptionsManager
 import { PlatformUsersManager } from './components/platform/PlatformUsersManager';
 import { TenantLoginModal } from './components/platform/TenantLoginModal';
 import { MultiTenantArchitectureView } from './components/platform/MultiTenantArchitectureView';
+import {
+  assignPlatformSubscription,
+  createPlatformPlan,
+  createSchoolHomework,
+  createSchoolStudent,
+  createSchoolSyllabus,
+  endSchoolVideoMeeting,
+  fetchPlatformInvoices,
+  fetchPlatformPlans,
+  fetchPlatformSubscriptions,
+  fetchPlatformTenants,
+  fetchSchoolAttendance,
+  fetchSchoolExamResults,
+  fetchSchoolFees,
+  fetchSchoolHomework,
+  fetchSchoolNotifications,
+  fetchSchoolStudents,
+  fetchSchoolSyllabus,
+  fetchSchoolVideoMeetings,
+  getAuthToken,
+  markPlatformInvoicePaid,
+  markSchoolAttendance,
+  paySchoolFee,
+  registerPlatformTenant,
+  saveSchoolExamResult,
+  scheduleSchoolVideoMeeting,
+  sendSchoolNotification,
+  setActiveTenantHeader,
+  startSchoolVideoMeeting,
+  updatePlatformPlan,
+  updatePlatformTenant,
+  updatePlatformTenantStatus,
+  updateSchoolSyllabus,
+  type ApiResult,
+} from './lib/apiClient';
 
 const STORAGE_KEY = 'ia_academy_multitenant_v1';
 
@@ -98,6 +136,7 @@ interface PersistedState {
   videoMeetings: VideoMeeting[];
   attendance: AttendanceRecord[];
   homework: Homework[];
+  syllabus: ClassSyllabus[];
   examResults: ExamResult[];
   fees: FeeInvoice[];
   notifications: NotificationItem[];
@@ -107,7 +146,30 @@ const loadInitialState = (): PersistedState => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as PersistedState;
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      return {
+        plans: parsed.plans ?? initialSubscriptionPlans,
+        tenants: parsed.tenants ?? initialTenants,
+        tenantAdmins: parsed.tenantAdmins ?? initialTenantAdmins,
+        invitations: parsed.invitations ?? initialTenantInvitations,
+        subscriptions: parsed.subscriptions ?? initialTenantSubscriptions,
+        invoices: parsed.invoices ?? initialSubscriptionInvoices,
+        platformUsers: parsed.platformUsers ?? initialPlatformUsers,
+        platformAuditLogs: parsed.platformAuditLogs ?? initialPlatformAuditLogs,
+        tenantAuditLogs: parsed.tenantAuditLogs ?? initialTenantAuditLogs,
+        users: parsed.users ?? initialUsers,
+        students: parsed.students ?? initialStudents,
+        teachers: parsed.teachers ?? initialTeachers,
+        classes: parsed.classes ?? initialClasses,
+        timetables: parsed.timetables ?? initialTimetables,
+        videoMeetings: parsed.videoMeetings ?? initialVideoMeetings,
+        attendance: parsed.attendance ?? initialAttendance,
+        homework: parsed.homework ?? initialHomework,
+        syllabus: parsed.syllabus ?? initialSyllabus,
+        examResults: parsed.examResults ?? initialExamResults,
+        fees: parsed.fees ?? initialFees,
+        notifications: parsed.notifications ?? initialNotifications,
+      };
     }
   } catch {
     // ignore corrupt storage and fall back to seed
@@ -130,6 +192,7 @@ const loadInitialState = (): PersistedState => {
     videoMeetings: initialVideoMeetings,
     attendance: initialAttendance,
     homework: initialHomework,
+    syllabus: initialSyllabus,
     examResults: initialExamResults,
     fees: initialFees,
     notifications: initialNotifications,
@@ -174,6 +237,10 @@ export default function App() {
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [showScheduleVideo, setShowScheduleVideo] = useState(false);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false);
+  const [showSyllabusModal, setShowSyllabusModal] = useState(false);
+  const [showHomeworkModal, setShowHomeworkModal] = useState(false);
+  const [showMarksModal, setShowMarksModal] = useState(false);
   const [activeVideoRoom, setActiveVideoRoom] = useState<VideoMeeting | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -204,6 +271,42 @@ export default function App() {
     message: '',
     recipientType: 'All' as NotificationItem['recipientType'],
     channel: 'WhatsApp' as NotificationItem['channel'],
+  });
+
+  const [newAttendanceForm, setNewAttendanceForm] = useState({
+    studentId: '',
+    date: new Date().toISOString().split('T')[0],
+    status: 'Present' as AttendanceStatus,
+    method: 'Manual' as AttendanceRecord['method'],
+  });
+
+  const [newSyllabusForm, setNewSyllabusForm] = useState({
+    className: 'Grade 10',
+    section: 'A',
+    subject: 'Advanced Mathematics',
+    unitTitle: '',
+    topics: '',
+    completionPercentage: 25,
+    status: 'In Progress' as ClassSyllabus['status'],
+    targetDate: '2027-01-15',
+  });
+
+  const [newHomeworkForm, setNewHomeworkForm] = useState({
+    title: '',
+    subject: 'Advanced Mathematics',
+    className: 'Grade 10',
+    section: 'A',
+    description: '',
+    dueDate: '2026-12-30',
+  });
+
+  const [newMarksForm, setNewMarksForm] = useState({
+    studentId: '',
+    examTitle: 'Mid-Term Assessment 2026',
+    mathMarks: 88,
+    physicsMarks: 84,
+    englishMarks: 91,
+    remarks: 'Consistent progress.',
   });
 
   // Persist every change locally
@@ -250,6 +353,10 @@ export default function App() {
     () => store.homework.filter(h => h.tenantId === activeTenant.id),
     [store.homework, activeTenant.id]
   );
+  const scopedSyllabus = useMemo(
+    () => store.syllabus.filter(s => s.tenantId === activeTenant.id),
+    [store.syllabus, activeTenant.id]
+  );
   const scopedExamResults = useMemo(
     () => store.examResults.filter(r => r.tenantId === activeTenant.id),
     [store.examResults, activeTenant.id]
@@ -265,16 +372,138 @@ export default function App() {
 
   const hasModule = (key: SchoolModuleKey) => activeTenant.enabledModules.includes(key);
 
+  const persistOrReport = <T,>(promise: Promise<ApiResult<T>>) => {
+    void promise.then(res => {
+      if (!res.ok && res.status >= 400) {
+        setBannerError(`Database sync error (${res.status}): ${res.error || 'Failed to save change.'}`);
+      }
+    });
+  };
+
+  const syncPlatformFromBackend = () => {
+    if (!getAuthToken()) return;
+    void fetchPlatformTenants().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const existingById = new Map(prev.tenants.map(t => [t.id, t]));
+          const merged = res.data!.map(remote => ({
+            ...(existingById.get(remote.id) ?? prev.tenants[0]),
+            ...remote,
+          }));
+          const remoteIds = new Set(merged.map(t => t.id));
+          return { ...prev, tenants: [...merged, ...prev.tenants.filter(t => !remoteIds.has(t.id))] };
+        });
+      }
+    });
+    void fetchPlatformPlans().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(p => p.id));
+          return { ...prev, plans: [...res.data!, ...prev.plans.filter(p => !ids.has(p.id))] };
+        });
+      }
+    });
+    void fetchPlatformSubscriptions().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(s => s.id));
+          return { ...prev, subscriptions: [...res.data!, ...prev.subscriptions.filter(s => !ids.has(s.id))] };
+        });
+      }
+    });
+    void fetchPlatformInvoices().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(i => i.id));
+          return { ...prev, invoices: [...res.data!, ...prev.invoices.filter(i => !ids.has(i.id))] };
+        });
+      }
+    });
+  };
+
+  const syncSchoolFromBackend = (tenantId: string) => {
+    if (!getAuthToken() || !tenantId) return;
+    setActiveTenantHeader(tenantId);
+
+    void fetchSchoolStudents().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(s => s.id));
+          return { ...prev, students: [...res.data!, ...prev.students.filter(s => !ids.has(s.id))] };
+        });
+      }
+    });
+    void fetchSchoolAttendance().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(a => a.id));
+          return { ...prev, attendance: [...res.data!, ...prev.attendance.filter(a => !ids.has(a.id))] };
+        });
+      }
+    });
+    void fetchSchoolSyllabus().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(s => s.id));
+          return { ...prev, syllabus: [...res.data!, ...prev.syllabus.filter(s => !ids.has(s.id))] };
+        });
+      }
+    });
+    void fetchSchoolHomework().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(h => h.id));
+          return { ...prev, homework: [...res.data!, ...prev.homework.filter(h => !ids.has(h.id))] };
+        });
+      }
+    });
+    void fetchSchoolExamResults().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(r => r.id));
+          return { ...prev, examResults: [...res.data!, ...prev.examResults.filter(r => !ids.has(r.id))] };
+        });
+      }
+    });
+    void fetchSchoolVideoMeetings().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(m => m.id));
+          return { ...prev, videoMeetings: [...res.data!, ...prev.videoMeetings.filter(m => !ids.has(m.id))] };
+        });
+      }
+    });
+    void fetchSchoolFees().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(f => f.id));
+          return { ...prev, fees: [...res.data!, ...prev.fees.filter(f => !ids.has(f.id))] };
+        });
+      }
+    });
+    void fetchSchoolNotifications().then(res => {
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setStore(prev => {
+          const ids = new Set(res.data!.map(n => n.id));
+          return { ...prev, notifications: [...res.data!, ...prev.notifications.filter(n => !ids.has(n.id))] };
+        });
+      }
+    });
+  };
+
   const openSchoolWorkspace = (tenantId: string) => {
     setActiveTenantId(tenantId);
+    setActiveTenantHeader(tenantId);
     setMode('school');
     setActiveTab('dashboard');
     setMobileMenuOpen(false);
     setBannerError(null);
+    syncSchoolFromBackend(tenantId);
   };
 
   const returnToPlatform = () => {
     if (!isSuperAdmin) return;
+    setActiveTenantHeader(undefined);
     setMode('platform');
     setActiveTab('platform_dashboard');
     setMobileMenuOpen(false);
@@ -284,6 +513,9 @@ export default function App() {
   const handleAuthenticated = (user: User, tenantId?: string) => {
     setCurrentUser(user);
     setBannerError(null);
+    const resolvedTenantId = user.role === 'super_admin' ? tenantId : user.tenantId;
+    setActiveTenantHeader(resolvedTenantId);
+
     if (user.role === 'super_admin') {
       if (tenantId) {
         setActiveTenantId(tenantId);
@@ -293,10 +525,15 @@ export default function App() {
         setMode('platform');
         setActiveTab('platform_dashboard');
       }
+      syncPlatformFromBackend();
     } else if (user.tenantId) {
       setActiveTenantId(user.tenantId);
       setMode('school');
       setActiveTab('dashboard');
+    }
+
+    if (resolvedTenantId) {
+      syncSchoolFromBackend(resolvedTenantId);
     }
   };
 
@@ -418,6 +655,10 @@ export default function App() {
       platformAuditLogs: [audit, ...prev.platformAuditLogs],
     }));
 
+    if (getAuthToken()) {
+      persistOrReport(registerPlatformTenant(tenant));
+    }
+
     return {
       tenant,
       credentials: { email: adminEmail, tempPassword, invitationToken, loginUrl: `/s/${slug}` },
@@ -429,6 +670,9 @@ export default function App() {
       ...prev,
       tenants: prev.tenants.map(t => (t.id === tenantId ? { ...t, ...updates } : t)),
     }));
+    if (getAuthToken()) {
+      persistOrReport(updatePlatformTenant(tenantId, updates));
+    }
   };
 
   const handleChangeTenantStatus = (tenantId: string, status: TenantStatus) => {
@@ -452,6 +696,9 @@ export default function App() {
         ...prev.platformAuditLogs,
       ],
     }));
+    if (getAuthToken()) {
+      void updatePlatformTenantStatus(tenantId, status);
+    }
   };
 
   const handleInviteAdmin = (tenantId: string, email: string, name: string): TenantInvitation => {
@@ -526,6 +773,9 @@ export default function App() {
   const handleCreatePlan = (planData: Omit<SubscriptionPlan, 'id' | 'isActive'>) => {
     const newPlan: SubscriptionPlan = { ...planData, id: `plan-${Date.now()}`, isActive: true };
     setStore(prev => ({ ...prev, plans: [...prev.plans, newPlan] }));
+    if (getAuthToken()) {
+      persistOrReport(createPlatformPlan(newPlan));
+    }
   };
 
   const handleUpdatePlan = (planId: string, updates: Partial<SubscriptionPlan>) => {
@@ -533,6 +783,9 @@ export default function App() {
       ...prev,
       plans: prev.plans.map(p => (p.id === planId ? { ...p, ...updates } : p)),
     }));
+    if (getAuthToken()) {
+      persistOrReport(updatePlatformPlan(planId, updates));
+    }
   };
 
   const handleAssignSubscription = (payload: {
@@ -549,6 +802,8 @@ export default function App() {
     const discountAmount = Math.round((baseAmount * payload.discountPercent) / 100);
     const netAmount = baseAmount - discountAmount;
     const subId = `sub-${Date.now()}`;
+    const invoiceId = `sinv-${Date.now()}`;
+    const invoiceNo = `SUB-2026-${Math.floor(200 + Math.random() * 799)}`;
     const today = new Date().toISOString().split('T')[0];
 
     const newSub: TenantSubscription = {
@@ -566,8 +821,8 @@ export default function App() {
       autoRenew: true,
     };
     const newInv: SubscriptionInvoice = {
-      id: `sinv-${Date.now()}`,
-      invoiceNo: `SUB-2026-${Math.floor(200 + Math.random() * 799)}`,
+      id: invoiceId,
+      invoiceNo,
       tenantId: tenant.id,
       tenantName: tenant.name,
       subscriptionId: subId,
@@ -581,6 +836,8 @@ export default function App() {
       status: 'Pending',
     };
 
+    const nextCapacity = plan.studentLimit > 0 ? plan.studentLimit : tenant.studentCapacity;
+
     setStore(prev => ({
       ...prev,
       subscriptions: [newSub, ...prev.subscriptions],
@@ -593,7 +850,7 @@ export default function App() {
               planCode: plan.code,
               enabledModules: [...plan.modules],
               subscriptionExpiryDate: payload.expiryDate,
-              studentCapacity: plan.studentLimit > 0 ? plan.studentLimit : t.studentCapacity,
+              studentCapacity: nextCapacity,
               status: t.status === 'Expired' ? 'Active' : t.status,
             }
           : t
@@ -613,11 +870,33 @@ export default function App() {
         ...prev.platformAuditLogs,
       ],
     }));
+
+    if (getAuthToken()) {
+      persistOrReport(
+        assignPlatformSubscription({
+          id: subId,
+          invoiceId,
+          invoiceNo,
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          planId: plan.id,
+          planCode: plan.code,
+          billingCycle: payload.billingCycle,
+          baseAmount,
+          discountPercent: payload.discountPercent,
+          netAmount,
+          expiryDate: payload.expiryDate,
+          studentCapacity: nextCapacity,
+          enabledModules: [...plan.modules],
+        })
+      );
+    }
   };
 
   const handleMarkInvoicePaid = (invoiceId: string, method: string) => {
     const inv = store.invoices.find(i => i.id === invoiceId);
     if (!inv) return;
+    const txRef = `PAY-${Math.floor(10000000 + Math.random() * 90000000)}`;
     setStore(prev => ({
       ...prev,
       invoices: prev.invoices.map(i =>
@@ -628,7 +907,7 @@ export default function App() {
               paidAmount: i.totalDue,
               paidAt: new Date().toISOString().split('T')[0],
               paymentMethod: method,
-              transactionRef: `PAY-${Math.floor(10000000 + Math.random() * 90000000)}`,
+              transactionRef: txRef,
             }
           : i
       ),
@@ -647,6 +926,9 @@ export default function App() {
         ...prev.platformAuditLogs,
       ],
     }));
+    if (getAuthToken()) {
+      persistOrReport(markPlatformInvoicePaid(invoiceId, method, txRef));
+    }
   };
 
   const handleCreatePlatformUser = (data: Omit<PlatformUser, 'id' | 'status' | 'createdAt'>) => {
@@ -753,6 +1035,9 @@ export default function App() {
         ...prev.tenantAuditLogs,
       ],
     }));
+    if (getAuthToken()) {
+      persistOrReport(createSchoolStudent(student));
+    }
     setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', address: '', emergencyContact: '' }));
     setShowAddStudent(false);
   };
@@ -776,6 +1061,9 @@ export default function App() {
       participantsCount: 0,
     };
     setStore(prev => ({ ...prev, videoMeetings: [meeting, ...prev.videoMeetings] }));
+    if (getAuthToken()) {
+      persistOrReport(scheduleSchoolVideoMeeting(meeting));
+    }
     setShowScheduleVideo(false);
     setNewVideoForm(f => ({ ...f, title: '' }));
   };
@@ -794,6 +1082,9 @@ export default function App() {
       category: 'General',
     };
     setStore(prev => ({ ...prev, notifications: [notif, ...prev.notifications] }));
+    if (getAuthToken()) {
+      persistOrReport(sendSchoolNotification(notif));
+    }
     setShowNotificationModal(false);
     setNewNotifForm(f => ({ ...f, title: '', message: '' }));
   };
@@ -810,18 +1101,25 @@ export default function App() {
         return m;
       }),
     }));
+    if (getAuthToken()) {
+      persistOrReport(startSchoolVideoMeeting(id));
+    }
     if (target) setActiveVideoRoom(target);
   };
 
   const endVideoMeeting = (id: string) => {
+    const recordingUrl = `https://recordings.${activeTenant.slug}.edu/${id}`;
     setStore(prev => ({
       ...prev,
       videoMeetings: prev.videoMeetings.map(m =>
         m.id === id && m.tenantId === activeTenant.id
-          ? { ...m, status: 'ended', recordingUrl: `https://recordings.${activeTenant.slug}.edu/${id}` }
+          ? { ...m, status: 'ended', recordingUrl }
           : m
       ),
     }));
+    if (getAuthToken()) {
+      persistOrReport(endSchoolVideoMeeting(id, recordingUrl));
+    }
     setActiveVideoRoom(null);
   };
 
@@ -834,6 +1132,158 @@ export default function App() {
           : f
       ),
     }));
+    if (getAuthToken()) {
+      persistOrReport(paySchoolFee(id));
+    }
+  };
+
+  const handleMarkAttendance = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetStudent = scopedStudents.find(s => s.id === newAttendanceForm.studentId) ?? scopedStudents[0];
+    if (!targetStudent) return;
+
+    const record: AttendanceRecord = {
+      id: `att_${Date.now()}`,
+      tenantId: activeTenant.id,
+      studentId: targetStudent.id,
+      studentName: targetStudent.name,
+      classId: targetStudent.classId,
+      className: targetStudent.className,
+      section: targetStudent.section,
+      date: newAttendanceForm.date,
+      status: newAttendanceForm.status,
+      recordedBy: currentUser.name,
+      method: newAttendanceForm.method,
+    };
+
+    setStore(prev => {
+      const filtered = prev.attendance.filter(
+        a => !(a.tenantId === activeTenant.id && a.studentId === record.studentId && a.date === record.date)
+      );
+      const nextAttendance = [record, ...filtered];
+      const studentHistory = nextAttendance.filter(
+        a => a.tenantId === activeTenant.id && a.studentId === record.studentId
+      );
+      const presentCount = studentHistory.filter(a => a.status === 'Present' || a.status === 'Late').length;
+      const pct = studentHistory.length ? Math.round((presentCount * 1000) / studentHistory.length) / 10 : 100;
+
+      return {
+        ...prev,
+        attendance: nextAttendance,
+        students: prev.students.map(s =>
+          s.id === record.studentId && s.tenantId === activeTenant.id ? { ...s, attendancePercentage: pct } : s
+        ),
+      };
+    });
+
+    if (getAuthToken()) {
+      persistOrReport(markSchoolAttendance(record));
+    }
+    setShowAttendanceModal(false);
+  };
+
+  const handleCreateSyllabus = (e: React.FormEvent) => {
+    e.preventDefault();
+    const syllabusItem: ClassSyllabus = {
+      id: `syl_${Date.now()}`,
+      tenantId: activeTenant.id,
+      className: newSyllabusForm.className,
+      section: newSyllabusForm.section,
+      subject: newSyllabusForm.subject,
+      unitTitle: newSyllabusForm.unitTitle,
+      topics: newSyllabusForm.topics,
+      teacherName: currentUser.name,
+      completionPercentage: Number(newSyllabusForm.completionPercentage),
+      status: newSyllabusForm.status,
+      targetDate: newSyllabusForm.targetDate,
+    };
+    setStore(prev => ({ ...prev, syllabus: [syllabusItem, ...prev.syllabus] }));
+    if (getAuthToken()) {
+      persistOrReport(createSchoolSyllabus(syllabusItem));
+    }
+    setNewSyllabusForm(f => ({ ...f, unitTitle: '', topics: '' }));
+    setShowSyllabusModal(false);
+  };
+
+  const handleUpdateSyllabusProgress = (id: string, completionPercentage: number) => {
+    const status: ClassSyllabus['status'] =
+      completionPercentage >= 100 ? 'Completed' : completionPercentage > 0 ? 'In Progress' : 'Planned';
+    setStore(prev => ({
+      ...prev,
+      syllabus: prev.syllabus.map(s =>
+        s.id === id && s.tenantId === activeTenant.id ? { ...s, completionPercentage, status } : s
+      ),
+    }));
+    if (getAuthToken()) {
+      persistOrReport(updateSchoolSyllabus(id, { completionPercentage, status }));
+    }
+  };
+
+  const handleCreateHomework = (e: React.FormEvent) => {
+    e.preventDefault();
+    const hw: Homework = {
+      id: `hw_${Date.now()}`,
+      tenantId: activeTenant.id,
+      title: newHomeworkForm.title,
+      description: newHomeworkForm.description,
+      subject: newHomeworkForm.subject,
+      classId: scopedClasses[0]?.id ?? 'c1',
+      className: newHomeworkForm.className,
+      section: newHomeworkForm.section,
+      teacherId: currentUser.id,
+      teacherName: currentUser.name,
+      assignedDate: new Date().toISOString().split('T')[0],
+      dueDate: newHomeworkForm.dueDate,
+      attachments: [],
+      submissionsCount: 0,
+      totalStudents: scopedStudents.length,
+    };
+    setStore(prev => ({ ...prev, homework: [hw, ...prev.homework] }));
+    if (getAuthToken()) {
+      persistOrReport(createSchoolHomework(hw));
+    }
+    setNewHomeworkForm(f => ({ ...f, title: '', description: '' }));
+    setShowHomeworkModal(false);
+  };
+
+  const gradeFor = (score: number) =>
+    score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 70 ? 'B' : score >= 60 ? 'C' : 'D';
+
+  const handleSaveMarks = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetStudent = scopedStudents.find(s => s.id === newMarksForm.studentId) ?? scopedStudents[0];
+    if (!targetStudent) return;
+
+    const subjects = [
+      { subject: 'Advanced Mathematics', maxMarks: 100, obtainedMarks: Number(newMarksForm.mathMarks), grade: gradeFor(Number(newMarksForm.mathMarks)) },
+      { subject: 'Physics', maxMarks: 100, obtainedMarks: Number(newMarksForm.physicsMarks), grade: gradeFor(Number(newMarksForm.physicsMarks)) },
+      { subject: 'English Literature', maxMarks: 100, obtainedMarks: Number(newMarksForm.englishMarks), grade: gradeFor(Number(newMarksForm.englishMarks)) },
+    ];
+    const totalObtained = subjects.reduce((sum, s) => sum + s.obtainedMarks, 0);
+    const totalMax = subjects.reduce((sum, s) => sum + s.maxMarks, 0);
+    const percentage = Math.round((totalObtained * 1000) / totalMax) / 10;
+
+    const result: ExamResult = {
+      id: `res_${Date.now()}`,
+      tenantId: activeTenant.id,
+      examId: `exam_${Date.now()}`,
+      examTitle: newMarksForm.examTitle,
+      studentId: targetStudent.id,
+      studentName: targetStudent.name,
+      className: `${targetStudent.className}-${targetStudent.section}`,
+      subjects,
+      totalMax,
+      totalObtained,
+      percentage,
+      finalGrade: gradeFor(percentage),
+      remarks: newMarksForm.remarks,
+    };
+
+    setStore(prev => ({ ...prev, examResults: [result, ...prev.examResults] }));
+    if (getAuthToken()) {
+      persistOrReport(saveSchoolExamResult(result));
+    }
+    setShowMarksModal(false);
   };
 
   const platformNav = [
@@ -851,8 +1301,8 @@ export default function App() {
     { id: 'video', label: 'Video Classes', icon: Video, moduleKey: 'video_classes' },
     { id: 'timetable', label: 'Timetable', icon: Calendar, moduleKey: 'timetable' },
     { id: 'attendance', label: 'Attendance', icon: UserCheck, moduleKey: 'attendance' },
-    { id: 'homework', label: 'Homework', icon: BookOpen, moduleKey: 'homework' },
-    { id: 'examinations', label: 'Examinations', icon: FileCheck, moduleKey: 'examinations' },
+    { id: 'homework', label: 'Syllabus & Homework', icon: BookOpen, moduleKey: 'homework' },
+    { id: 'examinations', label: 'Examinations & Marks', icon: FileCheck, moduleKey: 'examinations' },
     { id: 'fees', label: 'Fee Management', icon: DollarSign, moduleKey: 'fees' },
     { id: 'notifications', label: 'Notifications', icon: Bell, moduleKey: 'whatsapp_notifications' },
   ];
@@ -1282,10 +1732,12 @@ export default function App() {
                             </div>
                             <h3 className="font-semibold text-white">{m.title}</h3>
                             <p className="text-xs text-slate-400">{m.teacherName}</p>
-                            <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
+                            <div className="pt-2 border-t border-slate-800 flex justify-between items-center gap-2">
                               <span className="text-xs font-mono text-slate-500">{m.participantsCount} participants</span>
                               {m.status === 'live' ? (
                                 <button onClick={() => setActiveVideoRoom(m)} className="px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded-md">Join</button>
+                              ) : m.status === 'ended' ? (
+                                <span className="text-xs font-mono text-indigo-400 truncate max-w-[180px]">{m.recordingUrl || 'Recorded'}</span>
                               ) : (
                                 <button onClick={() => startVideoMeeting(m.id)} className="px-3 py-1.5 text-xs font-medium bg-indigo-600 text-white rounded-md">Start</button>
                               )}
@@ -1328,7 +1780,21 @@ export default function App() {
 
                   {activeTab === 'attendance' && (
                     <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Attendance Monitoring</h2>
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-2xl font-semibold text-white">Attendance Monitoring</h2>
+                        <button
+                          onClick={() => {
+                            if (scopedStudents[0] && !newAttendanceForm.studentId) {
+                              setNewAttendanceForm(f => ({ ...f, studentId: scopedStudents[0].id }));
+                            }
+                            setShowAttendanceModal(true);
+                          }}
+                          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Mark Attendance</span>
+                        </button>
+                      </div>
                       <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
@@ -1347,7 +1813,7 @@ export default function App() {
                                 <td className="py-3 px-4 text-slate-300">{a.className}-{a.section}</td>
                                 <td className="py-3 px-4 font-mono text-slate-400">{a.date}</td>
                                 <td className="py-3 px-4 text-slate-300">{a.method}</td>
-                                <td className="py-3 px-5 font-medium text-emerald-400">{a.status}</td>
+                                <td className={`py-3 px-5 font-medium ${a.status === 'Absent' ? 'text-rose-400' : a.status === 'Late' ? 'text-amber-400' : 'text-emerald-400'}`}>{a.status}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1357,24 +1823,88 @@ export default function App() {
                   )}
 
                   {activeTab === 'homework' && (
-                    <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Homework & Assignments</h2>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                        {scopedHomework.map(h => (
-                          <div key={h.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 space-y-2">
-                            <p className="text-xs text-slate-400">{h.subject} · Due {h.dueDate}</p>
-                            <h3 className="font-semibold text-white">{h.title}</h3>
-                            <p className="text-xs text-slate-300">{h.description}</p>
-                            <p className="text-xs text-slate-400 pt-2">Submissions: {h.submissionsCount} / {h.totalStudents}</p>
-                          </div>
-                        ))}
+                    <div className="space-y-6">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="text-2xl font-semibold text-white">Class Syllabus & Homework</h2>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setShowSyllabusModal(true)}
+                            className="px-4 py-2 text-sm font-medium bg-slate-800 border border-slate-700 text-white rounded-lg hover:bg-slate-700 flex items-center gap-2"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>Add Syllabus Unit</span>
+                          </button>
+                          <button
+                            onClick={() => setShowHomeworkModal(true)}
+                            className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>Assign Homework</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <h3 className="text-sm font-semibold text-slate-300">Class Syllabus Units</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                          {scopedSyllabus.map(s => (
+                            <div key={s.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 space-y-3">
+                              <div className="flex justify-between text-xs">
+                                <span className="text-indigo-300">{s.subject} · {s.className}-{s.section}</span>
+                                <span className={s.status === 'Completed' ? 'text-emerald-400 font-medium' : 'text-amber-400'}>{s.status} ({s.completionPercentage}%)</span>
+                              </div>
+                              <h4 className="font-semibold text-white">{s.unitTitle}</h4>
+                              <p className="text-xs text-slate-300">{s.topics}</p>
+                              <div className="flex items-center gap-3 pt-1">
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={25}
+                                  value={s.completionPercentage}
+                                  onChange={e => handleUpdateSyllabusProgress(s.id, Number(e.target.value))}
+                                  className="flex-1 accent-indigo-500"
+                                />
+                                <span className="text-xs font-mono text-slate-400">Due {s.targetDate}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <h3 className="text-sm font-semibold text-slate-300">Homework Assignments</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                          {scopedHomework.map(h => (
+                            <div key={h.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 space-y-2">
+                              <p className="text-xs text-slate-400">{h.subject} · {h.className}-{h.section} · Due {h.dueDate}</p>
+                              <h3 className="font-semibold text-white">{h.title}</h3>
+                              <p className="text-xs text-slate-300">{h.description}</p>
+                              <p className="text-xs text-slate-400 pt-2">Submissions: {h.submissionsCount} / {h.totalStudents}</p>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
 
                   {activeTab === 'examinations' && (
                     <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Examinations & Report Cards</h2>
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-2xl font-semibold text-white">Examinations & Student Marks</h2>
+                        <button
+                          onClick={() => {
+                            if (scopedStudents[0] && !newMarksForm.studentId) {
+                              setNewMarksForm(f => ({ ...f, studentId: scopedStudents[0].id }));
+                            }
+                            setShowMarksModal(true);
+                          }}
+                          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Enter Student Marks</span>
+                        </button>
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                         {scopedExamResults.map(r => (
                           <div key={r.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 space-y-3">
@@ -1583,6 +2113,170 @@ export default function App() {
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowNotificationModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
                 <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Send</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Mark Attendance Modal */}
+      {showAttendanceModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-md space-y-4">
+            <h3 className="text-lg font-semibold text-white">Mark Student Attendance</h3>
+            <form onSubmit={handleMarkAttendance} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Student</label>
+                <select
+                  required
+                  value={newAttendanceForm.studentId || scopedStudents[0]?.id || ''}
+                  onChange={e => setNewAttendanceForm({ ...newAttendanceForm, studentId: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  {scopedStudents.map(s => (
+                    <option key={s.id} value={s.id}>{s.name} ({s.className}-{s.section})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={newAttendanceForm.date}
+                    onChange={e => setNewAttendanceForm({ ...newAttendanceForm, date: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Status</label>
+                  <select
+                    value={newAttendanceForm.status}
+                    onChange={e => setNewAttendanceForm({ ...newAttendanceForm, status: e.target.value as AttendanceStatus })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  >
+                    <option value="Present">Present</option>
+                    <option value="Absent">Absent</option>
+                    <option value="Late">Late</option>
+                    <option value="Half Day">Half Day</option>
+                    <option value="Leave Approved">Leave Approved</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Method</label>
+                <select
+                  value={newAttendanceForm.method}
+                  onChange={e => setNewAttendanceForm({ ...newAttendanceForm, method: e.target.value as AttendanceRecord['method'] })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="Manual">Manual</option>
+                  <option value="Video Session">Video Session</option>
+                  <option value="QR Code">QR Code</option>
+                  <option value="Biometric">Biometric</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowAttendanceModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Attendance</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Class Syllabus Unit Modal */}
+      {showSyllabusModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
+            <h3 className="text-lg font-semibold text-white">Add Class Syllabus Unit</h3>
+            <form onSubmit={handleCreateSyllabus} className="space-y-3 text-sm">
+              <div className="grid grid-cols-3 gap-3">
+                <input required placeholder="Class (e.g. Grade 10)" value={newSyllabusForm.className} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, className: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Section" value={newSyllabusForm.section} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, section: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Subject" value={newSyllabusForm.subject} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, subject: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <input required placeholder="Unit title (e.g. Unit 5: Integral Calculus)" value={newSyllabusForm.unitTitle} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, unitTitle: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <textarea required rows={3} placeholder="Topics covered" value={newSyllabusForm.topics} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, topics: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div className="grid grid-cols-2 gap-3">
+                <input type="number" min={0} max={100} placeholder="Completion %" value={newSyllabusForm.completionPercentage} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, completionPercentage: Number(e.target.value) })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input type="date" value={newSyllabusForm.targetDate} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, targetDate: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowSyllabusModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Syllabus</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Assign Homework Modal */}
+      {showHomeworkModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
+            <h3 className="text-lg font-semibold text-white">Assign Homework</h3>
+            <form onSubmit={handleCreateHomework} className="space-y-3 text-sm">
+              <input required placeholder="Assignment title" value={newHomeworkForm.title} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, title: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div className="grid grid-cols-3 gap-3">
+                <input required placeholder="Subject" value={newHomeworkForm.subject} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, subject: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Class" value={newHomeworkForm.className} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, className: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input type="date" required value={newHomeworkForm.dueDate} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, dueDate: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <textarea required rows={3} placeholder="Instructions & problem set" value={newHomeworkForm.description} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, description: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowHomeworkModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Publish Homework</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Enter Student Marks Modal */}
+      {showMarksModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-md space-y-4">
+            <h3 className="text-lg font-semibold text-white">Enter Student Marks</h3>
+            <form onSubmit={handleSaveMarks} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Student</label>
+                <select
+                  required
+                  value={newMarksForm.studentId || scopedStudents[0]?.id || ''}
+                  onChange={e => setNewMarksForm({ ...newMarksForm, studentId: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  {scopedStudents.map(s => (
+                    <option key={s.id} value={s.id}>{s.name} ({s.className}-{s.section})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Examination Title</label>
+                <input required value={newMarksForm.examTitle} onChange={e => setNewMarksForm({ ...newMarksForm, examTitle: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Math / 100</label>
+                  <input type="number" min={0} max={100} required value={newMarksForm.mathMarks} onChange={e => setNewMarksForm({ ...newMarksForm, mathMarks: Number(e.target.value) })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Physics / 100</label>
+                  <input type="number" min={0} max={100} required value={newMarksForm.physicsMarks} onChange={e => setNewMarksForm({ ...newMarksForm, physicsMarks: Number(e.target.value) })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">English / 100</label>
+                  <input type="number" min={0} max={100} required value={newMarksForm.englishMarks} onChange={e => setNewMarksForm({ ...newMarksForm, englishMarks: Number(e.target.value) })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Remarks</label>
+                <input value={newMarksForm.remarks} onChange={e => setNewMarksForm({ ...newMarksForm, remarks: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowMarksModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Marks</button>
               </div>
             </form>
           </div>

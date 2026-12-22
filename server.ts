@@ -20,6 +20,7 @@ import {
   initialVideoMeetings,
   initialAttendance,
   initialHomework,
+  initialSyllabus,
   initialExaminations,
   initialExamResults,
   initialFees,
@@ -87,6 +88,7 @@ const db = {
   videoMeetings: structuredClone(initialVideoMeetings),
   attendance: structuredClone(initialAttendance),
   homework: structuredClone(initialHomework),
+  syllabus: structuredClone(initialSyllabus),
   examinations: structuredClone(initialExaminations),
   examResults: structuredClone(initialExamResults),
   fees: structuredClone(initialFees),
@@ -120,17 +122,19 @@ const requireSuperAdmin = (req: AuthedRequest, res: Response, next: NextFunction
   next();
 };
 
-// Derive tenant strictly from authenticated session — NEVER trust body/query tenant_id
+// Derive tenant strictly from authenticated session — only verified Super Admins may inspect a workspace via X-Tenant-Id
 const resolveTenantScope = (req: AuthedRequest, res: Response): string | null => {
   if (!req.session) {
     res.status(401).json({ error: 'Authentication required' });
     return null;
   }
-  if (!req.session.tenantId) {
+  const headerTenant = typeof req.headers['x-tenant-id'] === 'string' ? req.headers['x-tenant-id'].trim() : '';
+  const resolvedId = req.session.tenantId || (req.session.isPlatformSuperAdmin ? headerTenant : '');
+  if (!resolvedId) {
     res.status(400).json({ error: 'No tenant context bound to this session' });
     return null;
   }
-  const tenant = db.tenants.find(t => t.id === req.session!.tenantId);
+  const tenant = db.tenants.find(t => t.id === resolvedId);
   if (!tenant) {
     res.status(404).json({ error: 'Authorized tenant not found' });
     return null;
@@ -466,6 +470,98 @@ app.patch('/api/platform/subscriptions/:subscriptionId', requireAuth, requireSup
   res.json(sub);
 });
 
+app.get('/api/platform/plans', requireAuth, requireSuperAdmin, (_req: Request, res: Response) => {
+  res.json(db.plans);
+});
+
+app.post('/api/platform/plans', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const plan = { id: req.body.id || `plan-${Date.now()}`, ...req.body, isActive: true };
+  db.plans.push(plan);
+  res.status(201).json(plan);
+});
+
+app.put('/api/platform/plans/:planId', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const plan = db.plans.find(p => p.id === req.params.planId);
+  if (!plan) {
+    res.status(404).json({ error: 'Plan not found' });
+    return;
+  }
+  Object.assign(plan, req.body);
+  res.json(plan);
+});
+
+app.get('/api/platform/subscriptions', requireAuth, requireSuperAdmin, (_req: Request, res: Response) => {
+  res.json(db.subscriptions);
+});
+
+app.post('/api/platform/subscriptions', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.body.tenantId);
+  const plan = db.plans.find(p => p.id === req.body.planId || p.code === req.body.planCode);
+  if (!tenant || !plan) {
+    res.status(404).json({ error: 'Tenant or plan not found' });
+    return;
+  }
+  const discount = Number(req.body.discountPercent) || 0;
+  const billingCycle = req.body.billingCycle === 'Annual' ? 'Annual' : 'Monthly';
+  const baseAmount = billingCycle === 'Annual' ? plan.annualPrice : plan.monthlyPrice;
+  const netAmount = Math.round(baseAmount * (1 - discount / 100));
+  const sub = {
+    id: req.body.id || `sub-${Date.now()}`,
+    tenantId: tenant.id,
+    planId: plan.id,
+    planCode: plan.code,
+    billingCycle: billingCycle as 'Monthly' | 'Annual',
+    startDate: new Date().toISOString().split('T')[0],
+    expiryDate: req.body.expiryDate || '2027-12-31',
+    baseAmount,
+    discountPercent: discount,
+    netAmount,
+    status: 'Active' as const,
+    autoRenew: true,
+  };
+  db.subscriptions.unshift(sub);
+  tenant.planId = plan.id;
+  tenant.planCode = plan.code;
+  tenant.enabledModules = [...plan.modules];
+  tenant.subscriptionExpiryDate = sub.expiryDate;
+  if (plan.studentLimit > 0) tenant.studentCapacity = plan.studentLimit;
+  const invoice = {
+    id: req.body.invoiceId || `sinv-${Date.now()}`,
+    invoiceNo: req.body.invoiceNo || `SUB-2026-${Math.floor(200 + Math.random() * 799)}`,
+    tenantId: tenant.id,
+    tenantName: tenant.name,
+    subscriptionId: sub.id,
+    planCode: plan.code,
+    billingPeriod: billingCycle === 'Annual' ? 'Annual Renewal' : 'Monthly Billing',
+    amount: baseAmount,
+    discountAmount: baseAmount - netAmount,
+    totalDue: netAmount,
+    paidAmount: 0,
+    dueDate: sub.expiryDate,
+    status: 'Pending' as const,
+  };
+  db.subscriptionInvoices.unshift(invoice);
+  res.status(201).json({ subscription: sub, invoice });
+});
+
+app.get('/api/platform/invoices', requireAuth, requireSuperAdmin, (_req: Request, res: Response) => {
+  res.json(db.subscriptionInvoices);
+});
+
+app.post('/api/platform/invoices/:invoiceId/pay', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const inv = db.subscriptionInvoices.find(i => i.id === req.params.invoiceId);
+  if (!inv) {
+    res.status(404).json({ error: 'Invoice not found' });
+    return;
+  }
+  inv.status = 'Paid';
+  inv.paidAmount = inv.totalDue;
+  inv.paidAt = new Date().toISOString().split('T')[0];
+  inv.paymentMethod = req.body.paymentMethod || 'Wire Transfer';
+  inv.transactionRef = req.body.transactionRef || `PAY-${Math.floor(10000000 + Math.random() * 90000000)}`;
+  res.json(inv);
+});
+
 // ========================
 // TENANT-ISOLATED SCHOOL ADMIN APIs
 // ========================
@@ -539,10 +635,162 @@ app.get('/api/school/attendance', requireAuth, (req: AuthedRequest, res: Respons
   res.json(db.attendance.filter(a => a.tenantId === tenantId));
 });
 
+app.post('/api/school/attendance', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const existing = db.attendance.find(
+    a => a.tenantId === tenantId && a.studentId === body.studentId && a.date === body.date
+  );
+  let saved;
+  if (existing) {
+    Object.assign(existing, body, { tenantId });
+    saved = existing;
+  } else {
+    saved = { id: body.id || `att_${Date.now()}`, ...body, tenantId };
+    db.attendance.unshift(saved);
+  }
+  const history = db.attendance.filter(a => a.tenantId === tenantId && a.studentId === saved.studentId);
+  if (history.length > 0) {
+    const present = history.filter(a => a.status === 'Present' || a.status === 'Late').length;
+    const student = db.students.find(s => s.id === saved.studentId && s.tenantId === tenantId);
+    if (student) student.attendancePercentage = Math.round((present * 1000) / history.length) / 10;
+  }
+  res.status(201).json(saved);
+});
+
+app.get('/api/school/syllabus', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.syllabus.filter(s => s.tenantId === tenantId));
+});
+
+app.post('/api/school/syllabus', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const created = { id: body.id || `syl_${Date.now()}`, ...body, tenantId };
+  db.syllabus.unshift(created);
+  res.status(201).json(created);
+});
+
+app.patch('/api/school/syllabus/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const item = db.syllabus.find(s => s.id === req.params.id && s.tenantId === tenantId);
+  if (!item) {
+    res.status(404).json({ error: 'Syllabus item not found' });
+    return;
+  }
+  Object.assign(item, req.body, { tenantId });
+  res.json(item);
+});
+
+app.get('/api/school/homework', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.homework.filter(h => h.tenantId === tenantId));
+});
+
+app.post('/api/school/homework', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const created = { id: body.id || `hw_${Date.now()}`, ...body, tenantId };
+  db.homework.unshift(created);
+  res.status(201).json(created);
+});
+
+app.get('/api/school/exam-results', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.examResults.filter(r => r.tenantId === tenantId));
+});
+
+app.post('/api/school/exam-results', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const parsedSubjects = typeof body.subjectsJson === 'string' ? JSON.parse(body.subjectsJson) : (body.subjects || []);
+  const created = { id: body.id || `res_${Date.now()}`, ...body, subjects: parsedSubjects, tenantId };
+  db.examResults.unshift(created);
+  res.status(201).json(created);
+});
+
+app.get('/api/school/video-meetings', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.videoMeetings.filter(m => m.tenantId === tenantId));
+});
+
+app.post('/api/school/video-meetings', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const created = { id: body.id || `vm_${Date.now()}`, ...body, tenantId };
+  db.videoMeetings.unshift(created);
+  res.status(201).json(created);
+});
+
+app.post('/api/school/video-meetings/:id/start', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const meeting = db.videoMeetings.find(m => m.id === req.params.id && m.tenantId === tenantId);
+  if (!meeting) {
+    res.status(404).json({ error: 'Meeting not found' });
+    return;
+  }
+  meeting.status = 'live';
+  meeting.participantsCount = db.students.filter(s => s.tenantId === tenantId).length || 24;
+  res.json(meeting);
+});
+
+app.post('/api/school/video-meetings/:id/end', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const meeting = db.videoMeetings.find(m => m.id === req.params.id && m.tenantId === tenantId);
+  if (!meeting) {
+    res.status(404).json({ error: 'Meeting not found' });
+    return;
+  }
+  meeting.status = 'ended';
+  meeting.recordingUrl = req.body?.recordingUrl || `https://recordings.iaacademy.edu/${meeting.id}`;
+  res.json(meeting);
+});
+
 app.get('/api/school/fees', requireAuth, (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
   res.json(db.fees.filter(f => f.tenantId === tenantId));
+});
+
+app.post('/api/school/fees/:id/pay', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const fee = db.fees.find(f => f.id === req.params.id && f.tenantId === tenantId);
+  if (!fee) {
+    res.status(404).json({ error: 'Invoice not found' });
+    return;
+  }
+  fee.paidAmount = fee.totalAmount;
+  fee.status = 'Paid';
+  fee.paymentDate = new Date().toISOString().split('T')[0];
+  res.json(fee);
+});
+
+app.get('/api/school/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.notifications.filter(n => n.tenantId === tenantId));
+});
+
+app.post('/api/school/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...body } = req.body;
+  const created = { id: body.id || `notif_${Date.now()}`, ...body, tenantId };
+  db.notifications.unshift(created);
+  res.status(201).json(created);
 });
 
 // Healthcheck for Render & container orchestrators

@@ -325,6 +325,20 @@ export interface Homework {
   totalStudents: number;
 }
 
+export interface ClassSyllabus {
+  id: string;
+  tenantId: string;
+  className: string;
+  section: string;
+  subject: string;
+  unitTitle: string;
+  topics: string;
+  teacherName: string;
+  completionPercentage: number;
+  status: 'Planned' | 'In Progress' | 'Completed';
+  targetDate: string;
+}
+
 export interface Examination {
   id: string;
   tenantId: string;

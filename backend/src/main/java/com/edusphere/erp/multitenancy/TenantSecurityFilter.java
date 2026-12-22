@@ -41,8 +41,15 @@ public class TenantSecurityFilter extends OncePerRequestFilter {
                 Map<String, Object> claims = tokenService.verifyToken(header.substring(7));
                 if (claims != null) {
                     String userId = String.valueOf(claims.get("userId"));
-                    String tenantId = String.valueOf(claims.getOrDefault("tenantId", ""));
+                    String tokenTenantId = String.valueOf(claims.getOrDefault("tenantId", ""));
                     boolean isSuperAdmin = Boolean.TRUE.equals(claims.get("platformSuperAdmin"));
+
+                    // Only verified Platform Super Admins may switch workspace via X-Tenant-Id header
+                    String requestedHeaderTenant = request.getHeader("X-Tenant-Id");
+                    String effectiveTenantId = !tokenTenantId.isBlank()
+                            ? tokenTenantId
+                            : (isSuperAdmin && requestedHeaderTenant != null ? requestedHeaderTenant.trim() : "");
+
                     @SuppressWarnings("unchecked")
                     List<String> rawAuth = (List<String>) claims.getOrDefault("authorities", List.of());
                     List<SimpleGrantedAuthority> authorities = rawAuth.stream()
@@ -51,19 +58,19 @@ public class TenantSecurityFilter extends OncePerRequestFilter {
 
                     UsernamePasswordAuthenticationToken auth =
                             new UsernamePasswordAuthenticationToken(userId, null, authorities);
-                    auth.setDetails(new AuthenticatedPrincipalDetails(userId, tenantId, isSuperAdmin));
+                    auth.setDetails(new AuthenticatedPrincipalDetails(userId, effectiveTenantId, isSuperAdmin));
                     SecurityContextHolder.getContext().setAuthentication(auth);
 
-                    if (!tenantId.isBlank()) {
-                        TenantContext.setTenantId(tenantId);
+                    if (!effectiveTenantId.isBlank()) {
+                        TenantContext.setTenantId(effectiveTenantId);
                         try {
                             jdbcTemplate.queryForObject(
                                     "SELECT set_config('app.current_tenant_id', ?, false)",
                                     String.class,
-                                    tenantId
+                                    effectiveTenantId
                             );
                         } catch (Exception ignored) {
-                            // Allow non-PostgreSQL or read-only health checks without failing filter
+                            // Allow non-PostgreSQL or read-only checks without failing filter
                         }
                     }
                 }

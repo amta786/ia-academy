@@ -1,0 +1,459 @@
+import type {
+  AttendanceRecord,
+  ClassSyllabus,
+  ExamResult,
+  FeeInvoice,
+  Homework,
+  NotificationItem,
+  SchoolModuleKey,
+  Student,
+  SubscriptionInvoice,
+  SubscriptionPlan,
+  Tenant,
+  TenantStatus,
+  TenantSubscription,
+  VideoMeeting,
+} from '../types';
+
+const AUTH_TOKEN_KEY = 'ia_academy_auth_token';
+const ACTIVE_TENANT_HEADER_KEY = 'ia_academy_active_tenant_header';
+
+export const getApiBaseUrl = (): string =>
+  (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export const getAuthToken = (): string | null => {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setAuthToken = (token: string): void => {
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+export const clearAuthToken = (): void => {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const setActiveTenantHeader = (tenantId?: string): void => {
+  try {
+    if (tenantId) {
+      localStorage.setItem(ACTIVE_TENANT_HEADER_KEY, tenantId);
+    } else {
+      localStorage.removeItem(ACTIVE_TENANT_HEADER_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const getActiveTenantHeader = (): string | null => {
+  try {
+    return localStorage.getItem(ACTIVE_TENANT_HEADER_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export interface ApiResult<T> {
+  ok: boolean;
+  status: number;
+  data?: T;
+  error?: string;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<ApiResult<T>> {
+  const baseUrl = getApiBaseUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${baseUrl}${normalizedPath}`;
+
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const tenantHeader = getActiveTenantHeader();
+  if (tenantHeader && !headers.has('X-Tenant-Id')) {
+    headers.set('X-Tenant-Id', tenantHeader);
+  }
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const body = isJson ? await response.json() : undefined;
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error:
+          (body && typeof body.error === 'string' && body.error) ||
+          `Request failed (${response.status})`,
+      };
+    }
+
+    return {
+      ok: true,
+      status: response.status,
+      data: body as T,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  }
+}
+
+export interface LoginResponse {
+  token: string;
+  role: string;
+  tenantId?: string;
+  isPlatformSuperAdmin?: boolean;
+}
+
+export async function loginToBackend(
+  email: string,
+  schoolSlug?: string,
+  tenantId?: string
+): Promise<ApiResult<LoginResponse>> {
+  const res = await apiFetch<LoginResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email,
+      ...(schoolSlug ? { schoolSlug } : {}),
+      ...(tenantId ? { tenantId } : {}),
+    }),
+  });
+
+  if (res.ok && res.data?.token) {
+    setAuthToken(res.data.token);
+  }
+
+  return res;
+}
+
+const safeJsonArray = <T>(raw: unknown, fallback: T[] = []): T[] => {
+  if (Array.isArray(raw)) return raw as T[];
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+};
+
+// ========================
+// PLATFORM APIs
+// ========================
+export async function fetchPlatformTenants(): Promise<ApiResult<Tenant[]>> {
+  const res = await apiFetch<any[]>('/api/platform/tenants');
+  if (!res.ok || !res.data) return res as ApiResult<Tenant[]>;
+  const mapped: Tenant[] = res.data.map(item => ({
+    ...item,
+    enabledModules: safeJsonArray<SchoolModuleKey>(
+      item.enabledModules ?? item.enabledModulesJson,
+      ['students', 'teachers', 'attendance', 'examinations', 'homework', 'video_classes', 'fees']
+    ),
+  }));
+  return { ...res, data: mapped };
+}
+
+export async function registerPlatformTenant(tenant: Tenant): Promise<ApiResult<Tenant>> {
+  return apiFetch<Tenant>('/api/platform/tenants', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...tenant,
+      enabledModulesJson: JSON.stringify(tenant.enabledModules ?? []),
+    }),
+  });
+}
+
+export async function updatePlatformTenant(
+  tenantId: string,
+  updates: Partial<Tenant>
+): Promise<ApiResult<Tenant>> {
+  return apiFetch<Tenant>(`/api/platform/tenants/${encodeURIComponent(tenantId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...updates,
+      ...(updates.enabledModules ? { enabledModulesJson: JSON.stringify(updates.enabledModules) } : {}),
+    }),
+  });
+}
+
+export async function updatePlatformTenantStatus(
+  tenantId: string,
+  status: TenantStatus
+): Promise<ApiResult<Tenant>> {
+  return apiFetch<Tenant>(`/api/platform/tenants/${encodeURIComponent(tenantId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function fetchPlatformPlans(): Promise<ApiResult<SubscriptionPlan[]>> {
+  const res = await apiFetch<any[]>('/api/platform/plans');
+  if (!res.ok || !res.data) return res as ApiResult<SubscriptionPlan[]>;
+  return {
+    ...res,
+    data: res.data.map(p => ({
+      ...p,
+      monthlyPrice: Number(p.monthlyPrice ?? 0),
+      annualPrice: Number(p.annualPrice ?? 0),
+      studentLimit: Number(p.studentLimit ?? 500),
+      modules: safeJsonArray<SchoolModuleKey>(p.modules ?? p.modulesJson, []),
+    })),
+  };
+}
+
+export async function createPlatformPlan(plan: SubscriptionPlan): Promise<ApiResult<SubscriptionPlan>> {
+  return apiFetch<SubscriptionPlan>('/api/platform/plans', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...plan,
+      modulesJson: JSON.stringify(plan.modules ?? []),
+    }),
+  });
+}
+
+export async function updatePlatformPlan(
+  planId: string,
+  updates: Partial<SubscriptionPlan>
+): Promise<ApiResult<SubscriptionPlan>> {
+  return apiFetch<SubscriptionPlan>(`/api/platform/plans/${encodeURIComponent(planId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...updates,
+      ...(updates.modules ? { modulesJson: JSON.stringify(updates.modules) } : {}),
+    }),
+  });
+}
+
+export async function fetchPlatformSubscriptions(): Promise<ApiResult<TenantSubscription[]>> {
+  const res = await apiFetch<any[]>('/api/platform/subscriptions');
+  if (!res.ok || !res.data) return res as ApiResult<TenantSubscription[]>;
+  return {
+    ...res,
+    data: res.data.map(s => ({
+      ...s,
+      baseAmount: Number(s.baseAmount ?? 0),
+      discountPercent: Number(s.discountPercent ?? 0),
+      netAmount: Number(s.netAmount ?? 0),
+    })),
+  };
+}
+
+export async function assignPlatformSubscription(payload: {
+  id: string;
+  invoiceId: string;
+  invoiceNo: string;
+  tenantId: string;
+  tenantName: string;
+  planId: string;
+  planCode: string;
+  billingCycle: 'Monthly' | 'Annual';
+  baseAmount: number;
+  discountPercent: number;
+  netAmount: number;
+  expiryDate: string;
+  studentCapacity?: number;
+  enabledModules?: SchoolModuleKey[];
+}): Promise<ApiResult<{ subscription: TenantSubscription; invoice: SubscriptionInvoice }>> {
+  return apiFetch('/api/platform/subscriptions', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      enabledModulesJson: payload.enabledModules ? JSON.stringify(payload.enabledModules) : undefined,
+    }),
+  });
+}
+
+export async function fetchPlatformInvoices(): Promise<ApiResult<SubscriptionInvoice[]>> {
+  const res = await apiFetch<any[]>('/api/platform/invoices');
+  if (!res.ok || !res.data) return res as ApiResult<SubscriptionInvoice[]>;
+  return {
+    ...res,
+    data: res.data.map(i => ({
+      ...i,
+      amount: Number(i.amount ?? 0),
+      discountAmount: Number(i.discountAmount ?? 0),
+      totalDue: Number(i.totalDue ?? 0),
+      paidAmount: Number(i.paidAmount ?? 0),
+    })),
+  };
+}
+
+export async function markPlatformInvoicePaid(
+  invoiceId: string,
+  paymentMethod: string,
+  transactionRef?: string
+): Promise<ApiResult<SubscriptionInvoice>> {
+  return apiFetch<SubscriptionInvoice>(`/api/platform/invoices/${encodeURIComponent(invoiceId)}/pay`, {
+    method: 'POST',
+    body: JSON.stringify({ paymentMethod, ...(transactionRef ? { transactionRef } : {}) }),
+  });
+}
+
+// ========================
+// SCHOOL-SCOPED APIs
+// ========================
+export async function fetchSchoolStudents(): Promise<ApiResult<Student[]>> {
+  return apiFetch<Student[]>('/api/school/students');
+}
+
+export async function createSchoolStudent(student: Partial<Student>): Promise<ApiResult<Student>> {
+  return apiFetch<Student>('/api/school/students', {
+    method: 'POST',
+    body: JSON.stringify(student),
+  });
+}
+
+export async function fetchSchoolAttendance(): Promise<ApiResult<AttendanceRecord[]>> {
+  return apiFetch<AttendanceRecord[]>('/api/school/attendance');
+}
+
+export async function markSchoolAttendance(
+  record: Partial<AttendanceRecord>
+): Promise<ApiResult<AttendanceRecord>> {
+  return apiFetch<AttendanceRecord>('/api/school/attendance', {
+    method: 'POST',
+    body: JSON.stringify(record),
+  });
+}
+
+export async function fetchSchoolSyllabus(): Promise<ApiResult<ClassSyllabus[]>> {
+  return apiFetch<ClassSyllabus[]>('/api/school/syllabus');
+}
+
+export async function createSchoolSyllabus(
+  syllabus: Partial<ClassSyllabus>
+): Promise<ApiResult<ClassSyllabus>> {
+  return apiFetch<ClassSyllabus>('/api/school/syllabus', {
+    method: 'POST',
+    body: JSON.stringify(syllabus),
+  });
+}
+
+export async function updateSchoolSyllabus(
+  id: string,
+  updates: Partial<ClassSyllabus>
+): Promise<ApiResult<ClassSyllabus>> {
+  return apiFetch<ClassSyllabus>(`/api/school/syllabus/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function fetchSchoolHomework(): Promise<ApiResult<Homework[]>> {
+  return apiFetch<Homework[]>('/api/school/homework');
+}
+
+export async function createSchoolHomework(homework: Partial<Homework>): Promise<ApiResult<Homework>> {
+  return apiFetch<Homework>('/api/school/homework', {
+    method: 'POST',
+    body: JSON.stringify(homework),
+  });
+}
+
+export async function fetchSchoolExamResults(): Promise<ApiResult<ExamResult[]>> {
+  const res = await apiFetch<any[]>('/api/school/exam-results');
+  if (!res.ok || !res.data) return res as ApiResult<ExamResult[]>;
+  return {
+    ...res,
+    data: res.data.map(r => ({
+      ...r,
+      subjects: safeJsonArray(r.subjects ?? r.subjectsJson, []),
+      remarks: r.remarks || '',
+    })),
+  };
+}
+
+export async function saveSchoolExamResult(result: ExamResult): Promise<ApiResult<ExamResult>> {
+  return apiFetch<ExamResult>('/api/school/exam-results', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...result,
+      subjectsJson: JSON.stringify(result.subjects),
+    }),
+  });
+}
+
+export async function fetchSchoolVideoMeetings(): Promise<ApiResult<VideoMeeting[]>> {
+  return apiFetch<VideoMeeting[]>('/api/school/video-meetings');
+}
+
+export async function scheduleSchoolVideoMeeting(
+  meeting: Partial<VideoMeeting>
+): Promise<ApiResult<VideoMeeting>> {
+  return apiFetch<VideoMeeting>('/api/school/video-meetings', {
+    method: 'POST',
+    body: JSON.stringify(meeting),
+  });
+}
+
+export async function startSchoolVideoMeeting(id: string): Promise<ApiResult<VideoMeeting>> {
+  return apiFetch<VideoMeeting>(`/api/school/video-meetings/${encodeURIComponent(id)}/start`, {
+    method: 'POST',
+  });
+}
+
+export async function endSchoolVideoMeeting(
+  id: string,
+  recordingUrl?: string
+): Promise<ApiResult<VideoMeeting>> {
+  return apiFetch<VideoMeeting>(`/api/school/video-meetings/${encodeURIComponent(id)}/end`, {
+    method: 'POST',
+    body: JSON.stringify({ ...(recordingUrl ? { recordingUrl } : {}) }),
+  });
+}
+
+export async function fetchSchoolFees(): Promise<ApiResult<FeeInvoice[]>> {
+  return apiFetch<FeeInvoice[]>('/api/school/fees');
+}
+
+export async function paySchoolFee(id: string): Promise<ApiResult<FeeInvoice>> {
+  return apiFetch<FeeInvoice>(`/api/school/fees/${encodeURIComponent(id)}/pay`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchSchoolNotifications(): Promise<ApiResult<NotificationItem[]>> {
+  return apiFetch<NotificationItem[]>('/api/school/notifications');
+}
+
+export async function sendSchoolNotification(
+  notification: Partial<NotificationItem>
+): Promise<ApiResult<NotificationItem>> {
+  return apiFetch<NotificationItem>('/api/school/notifications', {
+    method: 'POST',
+    body: JSON.stringify(notification),
+  });
+}

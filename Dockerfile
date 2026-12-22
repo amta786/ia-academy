@@ -7,6 +7,10 @@ RUN npm install --no-audit --no-fund
 
 COPY index.html tsconfig.json vite.config.ts metadata.json server.ts ./
 COPY src ./src
+
+ARG VITE_API_BASE_URL=""
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+
 RUN npm run build && \
     npx esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.mjs
 

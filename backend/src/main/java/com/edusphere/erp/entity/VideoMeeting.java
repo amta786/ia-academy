@@ -1,13 +1,12 @@
 package com.edusphere.erp.entity;
 
 import jakarta.persistence.*;
-import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "video_meetings")
 public class VideoMeeting {
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
     @Column(name = "tenant_id", nullable = false)
@@ -33,10 +32,10 @@ public class VideoMeeting {
     private String teacherName;
 
     @Column(name = "scheduled_start_time")
-    private LocalDateTime scheduledStartTime;
+    private String scheduledStartTime;
 
     @Column(name = "duration_minutes")
-    private Integer durationMinutes;
+    private Integer durationMinutes = 45;
 
     @Column(name = "meeting_link")
     private String meetingLink;
@@ -49,6 +48,13 @@ public class VideoMeeting {
 
     @Column(name = "recording_url")
     private String recordingUrl;
+
+    @PrePersist
+    public void ensureId() {
+        if (this.id == null || this.id.isBlank()) {
+            this.id = "vm_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+    }
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -77,8 +83,8 @@ public class VideoMeeting {
     public String getTeacherName() { return teacherName; }
     public void setTeacherName(String teacherName) { this.teacherName = teacherName; }
 
-    public LocalDateTime getScheduledStartTime() { return scheduledStartTime; }
-    public void setScheduledStartTime(LocalDateTime scheduledStartTime) { this.scheduledStartTime = scheduledStartTime; }
+    public String getScheduledStartTime() { return scheduledStartTime; }
+    public void setScheduledStartTime(String scheduledStartTime) { this.scheduledStartTime = scheduledStartTime; }
 
     public Integer getDurationMinutes() { return durationMinutes; }
     public void setDurationMinutes(Integer durationMinutes) { this.durationMinutes = durationMinutes; }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, X, ShieldCheck } from 'lucide-react';
 import type { Tenant, User } from '../../types';
+import { clearAuthToken, loginToBackend } from '../../lib/apiClient';
 
 interface TenantLoginModalProps {
   tenants: Tenant[];
@@ -19,33 +20,68 @@ export const TenantLoginModal: React.FC<TenantLoginModalProps> = ({
   const [email, setEmail] = useState('admin@iaacademy.edu');
   const [password, setPassword] = useState('••••••••');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const user = users.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
-    if (!user) {
-      setError('No account matches that email address.');
-      return;
+    const normalizedEmail = email.trim().toLowerCase();
+    const localUser = users.find(u => u.email.toLowerCase() === normalizedEmail);
+    const requestedTenant = schoolSlug ? tenants.find(t => t.slug === schoolSlug) : undefined;
+
+    if (localUser) {
+      const isSuperAdmin = localUser.role === 'super_admin';
+      if (schoolSlug && !isSuperAdmin) {
+        if (!requestedTenant || requestedTenant.id !== localUser.tenantId) {
+          setError(
+            `Cross-tenant login blocked. This account is not bound to /s/${schoolSlug}. Changing the URL cannot switch tenants.`
+          );
+          return;
+        }
+        if (requestedTenant.status === 'Suspended' || requestedTenant.status === 'Deactivated') {
+          setError(`Access denied: ${requestedTenant.name} is currently ${requestedTenant.status.toLowerCase()}.`);
+          return;
+        }
+      }
     }
 
-    const isSuperAdmin = user.role === 'super_admin';
-    if (schoolSlug && !isSuperAdmin) {
-      const requested = tenants.find(t => t.slug === schoolSlug);
-      if (!requested || requested.id !== user.tenantId) {
-        setError(
-          `Cross-tenant login blocked. This account is not bound to /s/${schoolSlug}. Changing the URL cannot switch tenants.`
-        );
+    setIsSubmitting(true);
+    const targetTenantId = localUser?.role === 'super_admin'
+      ? requestedTenant?.id
+      : (localUser?.tenantId ?? requestedTenant?.id);
+
+    const authResult = await loginToBackend(normalizedEmail, schoolSlug || undefined, targetTenantId);
+    setIsSubmitting(false);
+
+    if (!authResult.ok) {
+      if (authResult.status === 403) {
+        setError(authResult.error || 'Access denied by server.');
         return;
       }
-      if (requested.status === 'Suspended' || requested.status === 'Deactivated') {
-        setError(`Access denied: ${requested.name} is currently ${requested.status.toLowerCase()}.`);
+      clearAuthToken();
+      if (!localUser) {
+        setError(authResult.error || 'No account matches that email address.');
         return;
       }
     }
 
-    onAuthenticated(user, isSuperAdmin ? (schoolSlug ? tenants.find(t => t.slug === schoolSlug)?.id : undefined) : user.tenantId);
+    const authenticatedUser: User = localUser ?? {
+      id: `remote-${Date.now()}`,
+      tenantId: authResult.data?.tenantId,
+      name: normalizedEmail.split('@')[0],
+      email: normalizedEmail,
+      role: authResult.data?.isPlatformSuperAdmin ? 'super_admin' : 'school_admin',
+      schoolId: authResult.data?.tenantId ?? '',
+      phone: '',
+      status: 'active',
+    };
+
+    const isSuperAdmin = authenticatedUser.role === 'super_admin';
+    onAuthenticated(
+      authenticatedUser,
+      isSuperAdmin ? requestedTenant?.id : (authResult.data?.tenantId ?? authenticatedUser.tenantId)
+    );
     onClose();
   };
 
@@ -113,10 +149,11 @@ export const TenantLoginModal: React.FC<TenantLoginModalProps> = ({
 
           <button
             type="submit"
-            className="w-full py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-500 flex items-center justify-center gap-2"
+            disabled={isSubmitting}
+            className="w-full py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-500 disabled:opacity-60 flex items-center justify-center gap-2"
           >
             <Lock className="w-4 h-4" />
-            <span>Authenticate Session</span>
+            <span>{isSubmitting ? 'Authenticating...' : 'Authenticate Session'}</span>
           </button>
         </form>
 

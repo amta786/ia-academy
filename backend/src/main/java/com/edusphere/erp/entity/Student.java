@@ -2,12 +2,12 @@ package com.edusphere.erp.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.util.UUID;
 
 @Entity
 @Table(name = "students")
 public class Student {
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
     @Column(name = "tenant_id", nullable = false)
@@ -52,6 +52,13 @@ public class Student {
 
     @Column(name = "attendance_percentage")
     private Double attendancePercentage = 100.00;
+
+    @PrePersist
+    public void ensureId() {
+        if (this.id == null || this.id.isBlank()) {
+            this.id = "s_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        }
+    }
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }

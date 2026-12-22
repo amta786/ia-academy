@@ -16,6 +16,7 @@ import type {
   VideoMeeting,
   AttendanceRecord,
   Homework,
+  ClassSyllabus,
   Examination,
   ExamResult,
   FeeInvoice,
@@ -576,6 +577,48 @@ export const initialNotifications: NotificationItem[] = [
   { id: 'notif1', tenantId: 'TEN-2026-0001', title: 'Live Video Class Reminder', message: 'Advanced Calculus & Functions is starting now. Join via IA academy Live Portal.', recipientType: 'Class', recipientId: 'c1', recipientName: 'Grade 10-A', channel: 'WhatsApp', status: 'Delivered', sentAt: '2026-12-21 08:50 AM', category: 'VideoClass' },
   { id: 'notif2', tenantId: 'TEN-2026-0001', title: 'Fee Payment Overdue Notice', message: 'Dear Parent, second semester fee invoice INV-2026-002 is pending for Liam Smith.', recipientType: 'Parent', recipientId: 'u6', recipientName: 'David Watson', channel: 'SMS', status: 'Sent', sentAt: '2026-12-21 08:00 AM', category: 'Fee' },
   { id: 'notif-gvs-1', tenantId: 'TEN-2026-0002', title: 'Chemistry Lab Prep', message: 'Please review safety guidelines before joining Grade 8-A lab session.', recipientType: 'Class', recipientId: 'c-gvs-1', recipientName: 'Grade 8-A', channel: 'Push', status: 'Delivered', sentAt: '2026-12-21 09:20 AM', category: 'VideoClass' },
+];
+
+export const initialSyllabus: ClassSyllabus[] = [
+  {
+    id: 'syl1',
+    tenantId: 'TEN-2026-0001',
+    className: 'Grade 10',
+    section: 'A',
+    subject: 'Advanced Mathematics',
+    unitTitle: 'Unit 4: Differential Calculus & Derivatives',
+    topics: 'Limits, Chain Rule, Implicit Differentiation, Maxima & Minima',
+    teacherName: 'Prof. Sarah Jenkins',
+    completionPercentage: 75,
+    status: 'In Progress',
+    targetDate: '2026-12-30',
+  },
+  {
+    id: 'syl2',
+    tenantId: 'TEN-2026-0001',
+    className: 'Grade 10',
+    section: 'A',
+    subject: 'Physics',
+    unitTitle: 'Unit 3: Electromagnetism & Optics',
+    topics: 'Faraday Laws, Magnetic Flux, Refraction & Lenses',
+    teacherName: 'Dr. Alan Grant',
+    completionPercentage: 100,
+    status: 'Completed',
+    targetDate: '2026-12-18',
+  },
+  {
+    id: 'syl-gvs-1',
+    tenantId: 'TEN-2026-0002',
+    className: 'Grade 8',
+    section: 'A',
+    subject: 'Chemistry',
+    unitTitle: 'Unit 2: Acids, Bases & Salts',
+    topics: 'pH Scale, Neutralization Reactions, Indicators',
+    teacherName: 'Meera Nair',
+    completionPercentage: 50,
+    status: 'In Progress',
+    targetDate: '2027-01-10',
+  },
 ];
 
 // Aggregate student counts per school so platform dashboard shows realistic multi-school scale
