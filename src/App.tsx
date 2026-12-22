@@ -80,6 +80,7 @@ import { SubscriptionsManager } from './components/platform/SubscriptionsManager
 import { PlatformUsersManager } from './components/platform/PlatformUsersManager';
 import { TenantLoginModal } from './components/platform/TenantLoginModal';
 import { MultiTenantArchitectureView } from './components/platform/MultiTenantArchitectureView';
+import { VideoClassroomModal, toLiveKitRoomName } from './components/school/VideoClassroomModal';
 import {
   assignPlatformSubscription,
   createPlatformPlan,
@@ -87,6 +88,8 @@ import {
   createSchoolStudent,
   createSchoolSyllabus,
   endSchoolVideoMeeting,
+  ensureBackendAuth,
+  ensureBackendAuthWithError,
   fetchPlatformInvoices,
   fetchPlatformPlans,
   fetchPlatformSubscriptions,
@@ -99,7 +102,6 @@ import {
   fetchSchoolStudents,
   fetchSchoolSyllabus,
   fetchSchoolVideoMeetings,
-  getAuthToken,
   markPlatformInvoicePaid,
   markSchoolAttendance,
   paySchoolFee,
@@ -162,7 +164,14 @@ const loadInitialState = (): PersistedState => {
         teachers: parsed.teachers ?? initialTeachers,
         classes: parsed.classes ?? initialClasses,
         timetables: parsed.timetables ?? initialTimetables,
-        videoMeetings: parsed.videoMeetings ?? initialVideoMeetings,
+        videoMeetings: (parsed.videoMeetings ?? initialVideoMeetings).map(m =>
+          m.meetingLink && m.meetingLink.startsWith('livekit://')
+            ? m
+            : {
+                ...m,
+                meetingLink: `livekit://ia-${(m.tenantId || 'school').toLowerCase()}-${(m.id || 'room').toLowerCase()}`,
+              }
+        ),
         attendance: parsed.attendance ?? initialAttendance,
         homework: parsed.homework ?? initialHomework,
         syllabus: parsed.syllabus ?? initialSyllabus,
@@ -318,6 +327,35 @@ export default function App() {
     }
   }, [store]);
 
+  const retryBackendSync = async () => {
+    setBannerError(null);
+    const auth = await ensureBackendAuthWithError(currentUser.email);
+    if (auth.ok) {
+      if (currentUser.role === 'super_admin') void syncPlatformFromBackend();
+      if (mode === 'school' && activeTenantId) void syncSchoolFromBackend(activeTenantId);
+    } else if (auth.error) {
+      setBannerError(auth.error);
+    }
+  };
+
+  // Ensure a backend JWT session exists on startup so initial reads & writes reach the database
+  useEffect(() => {
+    if (mode === 'platform') {
+      setActiveTenantHeader(undefined);
+    } else if (activeTenantId) {
+      setActiveTenantHeader(activeTenantId);
+    }
+    void ensureBackendAuthWithError(currentUser.email).then(auth => {
+      if (auth.ok) {
+        if (currentUser.role === 'super_admin') void syncPlatformFromBackend();
+        if (mode === 'school' && activeTenantId) void syncSchoolFromBackend(activeTenantId);
+      } else if (auth.error) {
+        setBannerError(auth.error);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const isSuperAdmin = currentUser.role === 'super_admin';
   const activeTenant = useMemo(
     () => store.tenants.find(t => t.id === activeTenantId) ?? store.tenants[0],
@@ -372,16 +410,35 @@ export default function App() {
 
   const hasModule = (key: SchoolModuleKey) => activeTenant.enabledModules.includes(key);
 
-  const persistOrReport = <T,>(promise: Promise<ApiResult<T>>) => {
-    void promise.then(res => {
-      if (!res.ok && res.status >= 400) {
-        setBannerError(`Database sync error (${res.status}): ${res.error || 'Failed to save change.'}`);
+  const persistOrReport = <T,>(
+    action: () => Promise<ApiResult<T>>,
+    onSuccess?: (data: T) => void
+  ) => {
+    void (async () => {
+      const auth = await ensureBackendAuthWithError(currentUser.email);
+      if (!auth.ok) {
+        setBannerError(
+          `Authentication failed: ${auth.error || 'Unable to obtain backend session token.'}`
+        );
+        return;
       }
-    });
+      const res = await action();
+      if (res.ok) {
+        setBannerError(null);
+        if (res.data !== undefined && onSuccess) {
+          onSuccess(res.data);
+        }
+      } else {
+        setBannerError(
+          `Database sync error${res.status ? ` (${res.status})` : ''}: ${res.error || 'Failed to save change.'}`
+        );
+      }
+    })();
   };
 
-  const syncPlatformFromBackend = () => {
-    if (!getAuthToken()) return;
+  const syncPlatformFromBackend = async () => {
+    const authed = await ensureBackendAuth(currentUser.email);
+    if (!authed) return;
     void fetchPlatformTenants().then(res => {
       if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
         setStore(prev => {
@@ -421,8 +478,10 @@ export default function App() {
     });
   };
 
-  const syncSchoolFromBackend = (tenantId: string) => {
-    if (!getAuthToken() || !tenantId) return;
+  const syncSchoolFromBackend = async (tenantId: string) => {
+    if (!tenantId) return;
+    const authed = await ensureBackendAuth(currentUser.email);
+    if (!authed) return;
     setActiveTenantHeader(tenantId);
 
     void fetchSchoolStudents().then(res => {
@@ -541,15 +600,24 @@ export default function App() {
   // PLATFORM MUTATIONS
   // ========================
   const handleCreateTenant = (payload: any) => {
+    const uniqueSuffix = Date.now().toString().slice(-6);
     const nextNum = store.tenants.length + 1;
-    const tenantId = `TEN-2026-${String(nextNum).padStart(4, '0')}`;
-    const slug = slugify(payload.name);
-    const schoolCode =
-      (payload.schoolCode?.trim() ||
-        payload.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() ||
-        'SCH') +
-      '-' +
-      String(nextNum).padStart(3, '0');
+    const candidateId = `TEN-2026-${String(nextNum).padStart(4, '0')}`;
+    const tenantId = store.tenants.some(t => t.id === candidateId)
+      ? `TEN-2026-${uniqueSuffix}`
+      : candidateId;
+    const baseSlug = slugify(payload.name);
+    const slug = store.tenants.some(t => t.slug === baseSlug)
+      ? `${baseSlug}-${uniqueSuffix.slice(-4)}`
+      : baseSlug;
+    const rawCode =
+      payload.schoolCode?.trim() ||
+      `${
+        payload.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SCH'
+      }-${String(nextNum).padStart(3, '0')}`;
+    const schoolCode = store.tenants.some(t => t.schoolCode === rawCode)
+      ? `${rawCode.slice(0, 6)}-${uniqueSuffix.slice(-3)}`
+      : rawCode;
     const plan = store.plans.find(p => p.id === payload.planId) ?? store.plans[0];
     const adminEmail = payload.adminEmail?.trim() || payload.email.trim();
     const adminName = payload.adminName?.trim() || payload.principalName?.trim() || `${payload.name} Admin`;
@@ -655,9 +723,27 @@ export default function App() {
       platformAuditLogs: [audit, ...prev.platformAuditLogs],
     }));
 
-    if (getAuthToken()) {
-      persistOrReport(registerPlatformTenant(tenant));
-    }
+    persistOrReport(
+      () => registerPlatformTenant(tenant),
+      saved => {
+        setStore(prev => ({
+          ...prev,
+          tenants: prev.tenants.map(t => (t.id === tenantId ? { ...t, ...saved } : t)),
+          tenantAdmins: prev.tenantAdmins.map(a =>
+            a.tenantId === tenantId ? { ...a, tenantId: saved.id } : a
+          ),
+          invitations: prev.invitations.map(i =>
+            i.tenantId === tenantId ? { ...i, tenantId: saved.id } : i
+          ),
+          users: prev.users.map(u =>
+            u.tenantId === tenantId ? { ...u, tenantId: saved.id, schoolId: saved.id } : u
+          ),
+          subscriptions: prev.subscriptions.map(s =>
+            s.tenantId === tenantId ? { ...s, tenantId: saved.id } : s
+          ),
+        }));
+      }
+    );
 
     return {
       tenant,
@@ -670,9 +756,7 @@ export default function App() {
       ...prev,
       tenants: prev.tenants.map(t => (t.id === tenantId ? { ...t, ...updates } : t)),
     }));
-    if (getAuthToken()) {
-      persistOrReport(updatePlatformTenant(tenantId, updates));
-    }
+    persistOrReport(() => updatePlatformTenant(tenantId, updates));
   };
 
   const handleChangeTenantStatus = (tenantId: string, status: TenantStatus) => {
@@ -696,9 +780,7 @@ export default function App() {
         ...prev.platformAuditLogs,
       ],
     }));
-    if (getAuthToken()) {
-      void updatePlatformTenantStatus(tenantId, status);
-    }
+    persistOrReport(() => updatePlatformTenantStatus(tenantId, status));
   };
 
   const handleInviteAdmin = (tenantId: string, email: string, name: string): TenantInvitation => {
@@ -773,9 +855,7 @@ export default function App() {
   const handleCreatePlan = (planData: Omit<SubscriptionPlan, 'id' | 'isActive'>) => {
     const newPlan: SubscriptionPlan = { ...planData, id: `plan-${Date.now()}`, isActive: true };
     setStore(prev => ({ ...prev, plans: [...prev.plans, newPlan] }));
-    if (getAuthToken()) {
-      persistOrReport(createPlatformPlan(newPlan));
-    }
+    persistOrReport(() => createPlatformPlan(newPlan));
   };
 
   const handleUpdatePlan = (planId: string, updates: Partial<SubscriptionPlan>) => {
@@ -783,9 +863,7 @@ export default function App() {
       ...prev,
       plans: prev.plans.map(p => (p.id === planId ? { ...p, ...updates } : p)),
     }));
-    if (getAuthToken()) {
-      persistOrReport(updatePlatformPlan(planId, updates));
-    }
+    persistOrReport(() => updatePlatformPlan(planId, updates));
   };
 
   const handleAssignSubscription = (payload: {
@@ -871,26 +949,24 @@ export default function App() {
       ],
     }));
 
-    if (getAuthToken()) {
-      persistOrReport(
-        assignPlatformSubscription({
-          id: subId,
-          invoiceId,
-          invoiceNo,
-          tenantId: tenant.id,
-          tenantName: tenant.name,
-          planId: plan.id,
-          planCode: plan.code,
-          billingCycle: payload.billingCycle,
-          baseAmount,
-          discountPercent: payload.discountPercent,
-          netAmount,
-          expiryDate: payload.expiryDate,
-          studentCapacity: nextCapacity,
-          enabledModules: [...plan.modules],
-        })
-      );
-    }
+    persistOrReport(() =>
+      assignPlatformSubscription({
+        id: subId,
+        invoiceId,
+        invoiceNo,
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        planId: plan.id,
+        planCode: plan.code,
+        billingCycle: payload.billingCycle,
+        baseAmount,
+        discountPercent: payload.discountPercent,
+        netAmount,
+        expiryDate: payload.expiryDate,
+        studentCapacity: nextCapacity,
+        enabledModules: [...plan.modules],
+      })
+    );
   };
 
   const handleMarkInvoicePaid = (invoiceId: string, method: string) => {
@@ -926,9 +1002,7 @@ export default function App() {
         ...prev.platformAuditLogs,
       ],
     }));
-    if (getAuthToken()) {
-      persistOrReport(markPlatformInvoicePaid(invoiceId, method, txRef));
-    }
+    persistOrReport(() => markPlatformInvoicePaid(invoiceId, method, txRef));
   };
 
   const handleCreatePlatformUser = (data: Omit<PlatformUser, 'id' | 'status' | 'createdAt'>) => {
@@ -1035,17 +1109,16 @@ export default function App() {
         ...prev.tenantAuditLogs,
       ],
     }));
-    if (getAuthToken()) {
-      persistOrReport(createSchoolStudent(student));
-    }
+    persistOrReport(() => createSchoolStudent(student));
     setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', address: '', emergencyContact: '' }));
     setShowAddStudent(false);
   };
 
   const handleScheduleVideo = (e: React.FormEvent) => {
     e.preventDefault();
+    const meetingId = `vm_${Date.now()}`;
     const meeting: VideoMeeting = {
-      id: `vm_${Date.now()}`,
+      id: meetingId,
       tenantId: activeTenant.id,
       title: newVideoForm.title,
       subject: newVideoForm.subject,
@@ -1056,14 +1129,12 @@ export default function App() {
       teacherName: currentUser.name,
       scheduledStartTime: newVideoForm.scheduledStartTime,
       durationMinutes: newVideoForm.durationMinutes,
-      meetingLink: `https://meet.${activeTenant.slug}.edu/${Math.random().toString(36).slice(2, 8)}`,
+      meetingLink: `livekit://ia-${activeTenant.id.toLowerCase()}-${meetingId.toLowerCase()}`,
       status: 'scheduled',
       participantsCount: 0,
     };
     setStore(prev => ({ ...prev, videoMeetings: [meeting, ...prev.videoMeetings] }));
-    if (getAuthToken()) {
-      persistOrReport(scheduleSchoolVideoMeeting(meeting));
-    }
+    persistOrReport(() => scheduleSchoolVideoMeeting(meeting));
     setShowScheduleVideo(false);
     setNewVideoForm(f => ({ ...f, title: '' }));
   };
@@ -1082,9 +1153,7 @@ export default function App() {
       category: 'General',
     };
     setStore(prev => ({ ...prev, notifications: [notif, ...prev.notifications] }));
-    if (getAuthToken()) {
-      persistOrReport(sendSchoolNotification(notif));
-    }
+    persistOrReport(() => sendSchoolNotification(notif));
     setShowNotificationModal(false);
     setNewNotifForm(f => ({ ...f, title: '', message: '' }));
   };
@@ -1101,9 +1170,7 @@ export default function App() {
         return m;
       }),
     }));
-    if (getAuthToken()) {
-      persistOrReport(startSchoolVideoMeeting(id));
-    }
+    persistOrReport(() => startSchoolVideoMeeting(id));
     if (target) setActiveVideoRoom(target);
   };
 
@@ -1117,9 +1184,7 @@ export default function App() {
           : m
       ),
     }));
-    if (getAuthToken()) {
-      persistOrReport(endSchoolVideoMeeting(id, recordingUrl));
-    }
+    persistOrReport(() => endSchoolVideoMeeting(id, recordingUrl));
     setActiveVideoRoom(null);
   };
 
@@ -1132,9 +1197,7 @@ export default function App() {
           : f
       ),
     }));
-    if (getAuthToken()) {
-      persistOrReport(paySchoolFee(id));
-    }
+    persistOrReport(() => paySchoolFee(id));
   };
 
   const handleMarkAttendance = (e: React.FormEvent) => {
@@ -1176,9 +1239,7 @@ export default function App() {
       };
     });
 
-    if (getAuthToken()) {
-      persistOrReport(markSchoolAttendance(record));
-    }
+    persistOrReport(() => markSchoolAttendance(record));
     setShowAttendanceModal(false);
   };
 
@@ -1198,9 +1259,7 @@ export default function App() {
       targetDate: newSyllabusForm.targetDate,
     };
     setStore(prev => ({ ...prev, syllabus: [syllabusItem, ...prev.syllabus] }));
-    if (getAuthToken()) {
-      persistOrReport(createSchoolSyllabus(syllabusItem));
-    }
+    persistOrReport(() => createSchoolSyllabus(syllabusItem));
     setNewSyllabusForm(f => ({ ...f, unitTitle: '', topics: '' }));
     setShowSyllabusModal(false);
   };
@@ -1214,9 +1273,7 @@ export default function App() {
         s.id === id && s.tenantId === activeTenant.id ? { ...s, completionPercentage, status } : s
       ),
     }));
-    if (getAuthToken()) {
-      persistOrReport(updateSchoolSyllabus(id, { completionPercentage, status }));
-    }
+    persistOrReport(() => updateSchoolSyllabus(id, { completionPercentage, status }));
   };
 
   const handleCreateHomework = (e: React.FormEvent) => {
@@ -1239,9 +1296,7 @@ export default function App() {
       totalStudents: scopedStudents.length,
     };
     setStore(prev => ({ ...prev, homework: [hw, ...prev.homework] }));
-    if (getAuthToken()) {
-      persistOrReport(createSchoolHomework(hw));
-    }
+    persistOrReport(() => createSchoolHomework(hw));
     setNewHomeworkForm(f => ({ ...f, title: '', description: '' }));
     setShowHomeworkModal(false);
   };
@@ -1280,9 +1335,7 @@ export default function App() {
     };
 
     setStore(prev => ({ ...prev, examResults: [result, ...prev.examResults] }));
-    if (getAuthToken()) {
-      persistOrReport(saveSchoolExamResult(result));
-    }
+    persistOrReport(() => saveSchoolExamResult(result));
     setShowMarksModal(false);
   };
 
@@ -1453,9 +1506,20 @@ export default function App() {
         <main className="flex-1 p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-[1280px] mx-auto">
             {bannerError && (
-              <div className="mb-6 bg-rose-950/60 border border-rose-800 text-rose-200 px-4 py-3 rounded-lg text-sm flex items-center justify-between">
+              <div className="mb-6 bg-rose-950/60 border border-rose-800 text-rose-200 px-4 py-3 rounded-lg text-sm flex items-center justify-between gap-3">
                 <span>{bannerError}</span>
-                <button onClick={() => setBannerError(null)}><X className="w-4 h-4" /></button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void retryBackendSync()}
+                    className="px-2.5 py-1 text-xs font-medium bg-rose-900/80 hover:bg-rose-800 border border-rose-700 rounded text-white"
+                  >
+                    Retry
+                  </button>
+                  <button type="button" onClick={() => setBannerError(null)} aria-label="Dismiss error">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1732,6 +1796,9 @@ export default function App() {
                             </div>
                             <h3 className="font-semibold text-white">{m.title}</h3>
                             <p className="text-xs text-slate-400">{m.teacherName}</p>
+                            <p className="text-xs font-mono text-indigo-400 truncate">
+                              LiveKit Room: {toLiveKitRoomName(m, activeTenant.id)}
+                            </p>
                             <div className="pt-2 border-t border-slate-800 flex justify-between items-center gap-2">
                               <span className="text-xs font-mono text-slate-500">{m.participantsCount} participants</span>
                               {m.status === 'live' ? (
@@ -2015,33 +2082,16 @@ export default function App() {
 
       {/* Active Video Class Overlay */}
       {activeVideoRoom && (
-        <div className="fixed inset-0 bg-slate-950/95 z-50 flex flex-col">
-          <div className="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
-            <div>
-              <h3 className="text-base font-semibold text-white">{activeVideoRoom.title}</h3>
-              <p className="text-xs text-slate-400">{activeTenant.name} · {activeVideoRoom.subject} · {activeVideoRoom.teacherName}</p>
-            </div>
-            <button onClick={() => endVideoMeeting(activeVideoRoom.id)} className="px-4 py-2 bg-rose-600 text-white text-xs font-medium rounded-lg hover:bg-rose-500">
-              End & Save Attendance
-            </button>
-          </div>
-          <div className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
-            <div className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-lg flex flex-col items-center justify-center p-8 text-center">
-              <Video className="w-12 h-12 text-indigo-400 mb-3" />
-              <p className="text-sm font-medium text-white">Live classroom connected</p>
-              <p className="text-xs font-mono text-slate-400 mt-1">{activeVideoRoom.meetingLink}</p>
-            </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-2 overflow-y-auto">
-              <h4 className="text-sm font-semibold text-white mb-2">Participants ({scopedStudents.length})</h4>
-              {scopedStudents.map(st => (
-                <div key={st.id} className="flex items-center justify-between text-xs py-2 border-b border-slate-800">
-                  <span className="text-slate-200">{st.name}</span>
-                  <span className="text-emerald-400">Present</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <VideoClassroomModal
+          meeting={activeVideoRoom}
+          tenantName={activeTenant.name}
+          tenantSlug={activeTenant.slug}
+          currentUserEmail={currentUser.email}
+          currentUserName={currentUser.name}
+          students={scopedStudents}
+          onEndMeeting={endVideoMeeting}
+          onCloseOnly={() => setActiveVideoRoom(null)}
+        />
       )}
 
       {/* Admit Student Modal */}

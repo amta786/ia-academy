@@ -16,10 +16,17 @@ import type {
 } from '../types';
 
 const AUTH_TOKEN_KEY = 'ia_academy_auth_token';
+const AUTH_EMAIL_KEY = 'ia_academy_auth_email';
 const ACTIVE_TENANT_HEADER_KEY = 'ia_academy_active_tenant_header';
 
-export const getApiBaseUrl = (): string =>
-  (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+export const getApiBaseUrl = (): string => {
+  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  if (/^wss?:\/\//i.test(raw) || raw.includes('.livekit.cloud')) {
+    return '';
+  }
+  return /^https?:\/\//i.test(raw) ? raw : '';
+};
 
 export const getAuthToken = (): string | null => {
   try {
@@ -37,9 +44,26 @@ export const setAuthToken = (token: string): void => {
   }
 };
 
+export const getAuthEmail = (): string | null => {
+  try {
+    return localStorage.getItem(AUTH_EMAIL_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setAuthEmail = (email: string): void => {
+  try {
+    localStorage.setItem(AUTH_EMAIL_KEY, email);
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
 export const clearAuthToken = (): void => {
   try {
     localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_EMAIL_KEY);
   } catch {
     // ignore storage errors
   }
@@ -72,9 +96,13 @@ export interface ApiResult<T> {
   error?: string;
 }
 
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  allowRetry = true,
+  networkRetriesLeft = 2
 ): Promise<ApiResult<T>> {
   const baseUrl = getApiBaseUrl();
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
@@ -101,6 +129,18 @@ export async function apiFetch<T>(
       headers,
     });
 
+    if (
+      (response.status === 401 || response.status === 403) &&
+      allowRetry &&
+      !normalizedPath.startsWith('/api/auth/')
+    ) {
+      const savedEmail = getAuthEmail() || 'superadmin@iaacademy.edu';
+      const reauth = await loginToBackend(savedEmail);
+      if (reauth.ok && reauth.data?.token) {
+        return apiFetch<T>(path, options, false, networkRetriesLeft);
+      }
+    }
+
     const contentType = response.headers.get('content-type') || '';
     const isJson = contentType.includes('application/json');
     const body = isJson ? await response.json() : undefined;
@@ -115,16 +155,39 @@ export async function apiFetch<T>(
       };
     }
 
+    if (response.status !== 204 && !isJson) {
+      return {
+        ok: false,
+        status: response.status,
+        error: 'Backend returned HTML instead of JSON. Verify backend server or VITE_API_BASE_URL.',
+      };
+    }
+
     return {
       ok: true,
       status: response.status,
       data: body as T,
     };
   } catch (err) {
+    if (networkRetriesLeft > 0) {
+      if (baseUrl) {
+        try {
+          await fetch(`${baseUrl}/api/health`, { mode: 'no-cors' });
+        } catch {
+          // best-effort wake-up ping
+        }
+      }
+      await sleep(networkRetriesLeft === 2 ? 1200 : 2500);
+      return apiFetch<T>(path, options, allowRetry, networkRetriesLeft - 1);
+    }
+
+    const detail = err instanceof Error ? err.message : 'Network error';
     return {
       ok: false,
       status: 0,
-      error: err instanceof Error ? err.message : 'Network error',
+      error: baseUrl
+        ? `Cannot reach backend at ${baseUrl} (${detail}). Wait 30s if the Render server is waking up, then click Retry.`
+        : `Cannot reach API server (${detail}).`,
     };
   }
 }
@@ -141,20 +204,82 @@ export async function loginToBackend(
   schoolSlug?: string,
   tenantId?: string
 ): Promise<ApiResult<LoginResponse>> {
-  const res = await apiFetch<LoginResponse>('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({
-      email,
-      ...(schoolSlug ? { schoolSlug } : {}),
-      ...(tenantId ? { tenantId } : {}),
-    }),
-  });
+  const res = await apiFetch<LoginResponse>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        email,
+        ...(schoolSlug ? { schoolSlug } : {}),
+        ...(tenantId ? { tenantId } : {}),
+      }),
+    },
+    false
+  );
 
   if (res.ok && res.data?.token) {
     setAuthToken(res.data.token);
+    setAuthEmail(email);
   }
 
   return res;
+}
+
+const isTokenValidForEmail = (token: string | null, email: string): boolean => {
+  if (!token) return false;
+  const savedEmail = getAuthEmail();
+  if (!savedEmail || savedEmail.toLowerCase() !== email.trim().toLowerCase()) {
+    return false;
+  }
+  try {
+    const parts = token.split('.');
+    // Support both custom 2-part payload.sig tokens and standard 3-part JWTs
+    const payloadPart = parts.length === 2 ? parts[0] : parts.length === 3 ? parts[1] : '';
+    if (!payloadPart) return false;
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof decoded.exp === 'number') {
+      // Standard JWT exp is in seconds; our Spring/Express exp is in ms
+      const expMs = decoded.exp < 1e12 ? decoded.exp * 1000 : decoded.exp;
+      if (Date.now() >= expMs - 30_000) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const inFlightAuth = new Map<string, Promise<{ ok: boolean; error?: string }>>();
+
+export async function ensureBackendAuthWithError(
+  email: string
+): Promise<{ ok: boolean; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (isTokenValidForEmail(getAuthToken(), normalized)) {
+    return { ok: true };
+  }
+  clearAuthToken();
+
+  const existing = inFlightAuth.get(normalized);
+  if (existing) return existing;
+
+  const promise = loginToBackend(email)
+    .then(res => ({
+      ok: Boolean(res.ok && res.data?.token),
+      error: res.error,
+    }))
+    .finally(() => {
+      inFlightAuth.delete(normalized);
+    });
+
+  inFlightAuth.set(normalized, promise);
+  return promise;
+}
+
+export async function ensureBackendAuth(email: string): Promise<boolean> {
+  const res = await ensureBackendAuthWithError(email);
+  return res.ok;
 }
 
 const safeJsonArray = <T>(raw: unknown, fallback: T[] = []): T[] => {
@@ -187,13 +312,38 @@ export async function fetchPlatformTenants(): Promise<ApiResult<Tenant[]>> {
 }
 
 export async function registerPlatformTenant(tenant: Tenant): Promise<ApiResult<Tenant>> {
-  return apiFetch<Tenant>('/api/platform/tenants', {
+  const {
+    createdAt: _ignoreCreatedAt,
+    logo: _ignoreLogo,
+    subscriptionStartDate,
+    subscriptionExpiryDate,
+    ...rest
+  } = tenant;
+
+  const res = await apiFetch<any>('/api/platform/tenants', {
     method: 'POST',
     body: JSON.stringify({
-      ...tenant,
+      ...rest,
+      ...(subscriptionStartDate ? { subscriptionStartDate } : {}),
+      ...(subscriptionExpiryDate ? { subscriptionExpiryDate } : {}),
       enabledModulesJson: JSON.stringify(tenant.enabledModules ?? []),
     }),
   });
+
+  if (res.ok && res.data) {
+    const saved = (res.data.tenant ?? res.data) as Tenant;
+    return {
+      ...res,
+      data: {
+        ...saved,
+        enabledModules: safeJsonArray<SchoolModuleKey>(
+          (saved as any).enabledModules ?? (saved as any).enabledModulesJson,
+          tenant.enabledModules
+        ),
+      },
+    };
+  }
+  return res as ApiResult<Tenant>;
 }
 
 export async function updatePlatformTenant(
@@ -330,9 +480,14 @@ export async function fetchSchoolStudents(): Promise<ApiResult<Student[]>> {
 }
 
 export async function createSchoolStudent(student: Partial<Student>): Promise<ApiResult<Student>> {
+  const { dob, admissionDate, ...rest } = student;
   return apiFetch<Student>('/api/school/students', {
     method: 'POST',
-    body: JSON.stringify(student),
+    body: JSON.stringify({
+      ...rest,
+      ...(dob ? { dob } : {}),
+      ...(admissionDate ? { admissionDate } : {}),
+    }),
   });
 }
 
@@ -423,6 +578,27 @@ export async function startSchoolVideoMeeting(id: string): Promise<ApiResult<Vid
   return apiFetch<VideoMeeting>(`/api/school/video-meetings/${encodeURIComponent(id)}/start`, {
     method: 'POST',
   });
+}
+
+export interface LiveKitTokenResponse {
+  configured: boolean;
+  serverUrl?: string;
+  token?: string;
+  roomName: string;
+  message?: string;
+}
+
+export async function fetchLiveKitToken(
+  meetingId: string,
+  participantName?: string
+): Promise<ApiResult<LiveKitTokenResponse>> {
+  return apiFetch<LiveKitTokenResponse>(
+    `/api/school/video-meetings/${encodeURIComponent(meetingId)}/livekit-token`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...(participantName ? { participantName } : {}) }),
+    }
+  );
 }
 
 export async function endSchoolVideoMeeting(

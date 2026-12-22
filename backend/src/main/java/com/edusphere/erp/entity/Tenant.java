@@ -1,5 +1,7 @@
 package com.edusphere.erp.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -7,6 +9,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "tenants")
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class Tenant {
     @Id
     private String id;
@@ -73,16 +76,26 @@ public class Tenant {
     @Column(name = "subscription_expiry_date")
     private LocalDate subscriptionExpiryDate;
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
     @PrePersist
-    public void ensureId() {
+    public void ensureDefaults() {
         if (this.id == null || this.id.isBlank()) {
             this.id = "TEN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         }
+        if (this.slug == null || this.slug.isBlank()) {
+            this.slug = this.id.toLowerCase();
+        }
         if (this.dashboardUrl == null || this.dashboardUrl.isBlank()) {
-            this.dashboardUrl = "/s/" + (this.slug != null ? this.slug : this.id.toLowerCase());
+            this.dashboardUrl = "/s/" + this.slug;
+        }
+        if (this.academicYear == null || this.academicYear.isBlank()) {
+            this.academicYear = "2026-2027";
+        }
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
         }
     }
 

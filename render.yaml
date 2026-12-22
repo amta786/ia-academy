@@ -14,6 +14,12 @@ services:
         generateValue: true
       - key: VITE_API_BASE_URL
         value: https://ia-academy-backend-ayth-amta.onrender.com
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
 
   # 2. IA academy Spring Boot 21 + PostgreSQL Backend
   - type: web
@@ -29,4 +35,10 @@ services:
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
         sync: false

@@ -470,9 +470,9 @@ export const initialTimetables: TimetableEntry[] = [
 ];
 
 export const initialVideoMeetings: VideoMeeting[] = [
-  { id: 'vm1', tenantId: 'TEN-2026-0001', title: 'Advanced Calculus & Functions Live Class', subject: 'Advanced Mathematics', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't1', teacherName: 'Prof. Robert Frost', scheduledStartTime: '2026-12-21T09:00:00Z', durationMinutes: 45, meetingLink: 'https://meet.iaacademy.edu/math-10a-live', status: 'live', participantsCount: 28, recordingUrl: '#' },
-  { id: 'vm2', tenantId: 'TEN-2026-0001', title: 'Shakespearean Drama & Poetry Analysis', subject: 'English Literature', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', scheduledStartTime: '2026-12-21T11:00:00Z', durationMinutes: 50, meetingLink: 'https://meet.iaacademy.edu/eng-10a-live', status: 'scheduled', participantsCount: 0 },
-  { id: 'vm-gvs-1', tenantId: 'TEN-2026-0002', title: 'Organic Compounds Lab Walkthrough', subject: 'Chemistry', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', teacherId: 't-gvs-1', teacherName: 'Ananya Joshi', scheduledStartTime: '2026-12-21T10:00:00Z', durationMinutes: 40, meetingLink: 'https://meet.greenvalleyschool.edu/chem-8a', status: 'live', participantsCount: 31 },
+  { id: 'vm1', tenantId: 'TEN-2026-0001', title: 'Advanced Calculus & Functions Live Class', subject: 'Advanced Mathematics', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't1', teacherName: 'Prof. Robert Frost', scheduledStartTime: '2026-12-21T09:00:00Z', durationMinutes: 45, meetingLink: 'livekit://ia-ten-2026-0001-vm1', status: 'live', participantsCount: 28, recordingUrl: '#' },
+  { id: 'vm2', tenantId: 'TEN-2026-0001', title: 'Shakespearean Drama & Poetry Analysis', subject: 'English Literature', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', scheduledStartTime: '2026-12-21T11:00:00Z', durationMinutes: 50, meetingLink: 'livekit://ia-ten-2026-0001-vm2', status: 'scheduled', participantsCount: 0 },
+  { id: 'vm-gvs-1', tenantId: 'TEN-2026-0002', title: 'Organic Compounds Lab Walkthrough', subject: 'Chemistry', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', teacherId: 't-gvs-1', teacherName: 'Ananya Joshi', scheduledStartTime: '2026-12-21T10:00:00Z', durationMinutes: 40, meetingLink: 'livekit://ia-ten-2026-0002-vm-gvs-1', status: 'live', participantsCount: 31 },
 ];
 
 export const initialAttendance: AttendanceRecord[] = [

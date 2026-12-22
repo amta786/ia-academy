@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { AccessToken } from 'livekit-server-sdk';
 import {
   initialSubscriptionPlans,
   initialTenants,
@@ -237,11 +239,28 @@ app.post('/api/platform/tenants', requireAuth, requireSuperAdmin, (req: AuthedRe
     res.status(400).json({ error: 'School name and email are required' });
     return;
   }
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
   const nextNum = db.tenants.length + 1;
-  const tenantId = `TEN-2026-${String(nextNum).padStart(4, '0')}`;
-  const slug = slugify(body.name);
-  const schoolCode = (body.schoolCode || body.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SCH') + '-' + String(nextNum).padStart(3, '0');
+  const candidateId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `TEN-2026-${String(nextNum).padStart(4, '0')}`;
+  const tenantId = db.tenants.some(t => t.id === candidateId) ? `TEN-2026-${suffix}-${nextNum}` : candidateId;
+  const baseSlug = slugify(typeof body.slug === 'string' && body.slug.trim() ? body.slug : body.name);
+  const slug = db.tenants.some(t => t.slug === baseSlug) ? `${baseSlug}-${suffix.toLowerCase()}` : baseSlug;
+  const rawCode =
+    (typeof body.schoolCode === 'string' && body.schoolCode.trim()) ||
+    `${body.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SCH'}-${String(nextNum).padStart(3, '0')}`;
+  const schoolCode = db.tenants.some(t => t.schoolCode === rawCode) ? `${rawCode}-${suffix}` : rawCode;
   const plan = db.plans.find(p => p.id === body.planId || p.code === body.planCode) || db.plans[0];
+  const parsedModules = Array.isArray(body.enabledModules)
+    ? body.enabledModules
+    : typeof body.enabledModulesJson === 'string'
+    ? (() => {
+        try {
+          return JSON.parse(body.enabledModulesJson);
+        } catch {
+          return [...plan.modules];
+        }
+      })()
+    : [...plan.modules];
 
   const newTenant = {
     id: tenantId,
@@ -268,13 +287,27 @@ app.post('/api/platform/tenants', requireAuth, requireSuperAdmin, (req: AuthedRe
     subscriptionStartDate: body.subscriptionStartDate || new Date().toISOString().split('T')[0],
     subscriptionExpiryDate: body.subscriptionExpiryDate || '2027-12-31',
     status: body.status || 'Trial',
-    enabledModules: body.enabledModules || [...plan.modules],
+    enabledModules: parsedModules,
     dashboardUrl: `/s/${slug}`,
     createdAt: new Date().toISOString().split('T')[0],
     totalTeachersCount: 0,
     totalAdminsCount: 1,
   };
   db.tenants.unshift(newTenant);
+  db.subscriptions.unshift({
+    id: `sub-${Date.now()}`,
+    tenantId,
+    planId: plan.id,
+    planCode: plan.code,
+    billingCycle: 'Monthly',
+    startDate: newTenant.subscriptionStartDate,
+    expiryDate: newTenant.subscriptionExpiryDate,
+    baseAmount: plan.monthlyPrice,
+    discountPercent: newTenant.status === 'Trial' ? 100 : 0,
+    netAmount: newTenant.status === 'Trial' ? 0 : plan.monthlyPrice,
+    status: newTenant.status === 'Trial' ? 'Trial' : 'Active',
+    autoRenew: true,
+  });
 
   const adminEmail = body.adminEmail || body.email;
   const adminName = body.adminName || body.principalName || `${body.name} Admin`;
@@ -727,9 +760,65 @@ app.post('/api/school/video-meetings', requireAuth, (req: AuthedRequest, res: Re
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
   const { tenantId: _ignored, ...body } = req.body;
-  const created = { id: body.id || `vm_${Date.now()}`, ...body, tenantId };
+  const id = body.id || `vm_${Date.now()}`;
+  const meetingLink =
+    typeof body.meetingLink === 'string' && body.meetingLink.startsWith('livekit://')
+      ? body.meetingLink
+      : `livekit://ia-${tenantId.toLowerCase()}-${id.toLowerCase()}`;
+  const created = { id, ...body, meetingLink, tenantId };
   db.videoMeetings.unshift(created);
   res.status(201).json(created);
+});
+
+app.post('/api/school/video-meetings/:id/livekit-token', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const meeting = db.videoMeetings.find(m => m.id === req.params.id && m.tenantId === tenantId);
+  if (!meeting) {
+    res.status(404).json({ error: 'Meeting not found for this school' });
+    return;
+  }
+
+  const roomName = `ia-${tenantId.toLowerCase()}-${meeting.id.toLowerCase()}`;
+  const livekitUrl = (process.env.LIVEKIT_URL || '').trim();
+  const apiKey = (process.env.LIVEKIT_API_KEY || '').trim();
+  const apiSecret = (process.env.LIVEKIT_API_SECRET || '').trim();
+
+  if (!livekitUrl || !apiKey || !apiSecret) {
+    res.json({
+      configured: false,
+      roomName,
+      message: 'LiveKit credentials (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are not configured on the server.',
+    });
+    return;
+  }
+
+  const userRecord = db.users.find(u => u.id === req.session!.userId);
+  const participantName =
+    (typeof req.body?.participantName === 'string' && req.body.participantName.trim()) ||
+    userRecord?.name ||
+    req.session!.userId;
+
+  const at = new AccessToken(apiKey, apiSecret, {
+    identity: req.session!.userId,
+    name: participantName,
+    ttl: '2h',
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: roomName,
+    canPublish: true,
+    canSubscribe: true,
+    canPublishData: true,
+  });
+
+  const token = await at.toJwt();
+  res.json({
+    configured: true,
+    serverUrl: livekitUrl,
+    token,
+    roomName,
+  });
 });
 
 app.post('/api/school/video-meetings/:id/start', requireAuth, (req: AuthedRequest, res: Response) => {
