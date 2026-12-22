@@ -11,14 +11,14 @@ import { User, UserRole, Student, Teacher, ClassRoom, TimetableEntry, VideoMeeti
 // Initial Mock Data Fallback
 const initialMockDb = {
   users: [
-    { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@edusphere.edu', role: 'super_admin' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150', phone: '+1 (555) 019-2831', status: 'active' as const },
-    { id: 'u2', name: 'Eleanor Vance', email: 'admin@edusphere.edu', role: 'school_admin' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', phone: '+1 (555) 014-9283', status: 'active' as const },
-    { id: 'u3', name: 'Marcus Sterling', email: 'principal@edusphere.edu', role: 'principal' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', phone: '+1 (555) 012-3849', status: 'active' as const },
-    { id: 'u4', name: 'Prof. Robert Frost', email: 'teacher@edusphere.edu', role: 'teacher' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', phone: '+1 (555) 018-4920', status: 'active' as const },
-    { id: 'u5', name: 'Emma Watson (Student)', email: 'student@edusphere.edu', role: 'student' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', phone: '+1 (555) 017-3829', status: 'active' as const },
-    { id: 'u6', name: 'David Watson (Parent)', email: 'parent@edusphere.edu', role: 'parent' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150', phone: '+1 (555) 016-5920', status: 'active' as const },
-    { id: 'u7', name: 'Sarah Jenkins', email: 'accountant@edusphere.edu', role: 'accountant' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150', phone: '+1 (555) 015-8493', status: 'active' as const },
-    { id: 'u8', name: 'Claire Redfield', email: 'reception@edusphere.edu', role: 'reception' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150', phone: '+1 (555) 013-4928', status: 'active' as const }
+    { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@iaacademy.edu', role: 'super_admin' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150', phone: '+1 (555) 019-2831', status: 'active' as const },
+    { id: 'u2', name: 'Eleanor Vance', email: 'admin@iaacademy.edu', role: 'school_admin' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', phone: '+1 (555) 014-9283', status: 'active' as const },
+    { id: 'u3', name: 'Marcus Sterling', email: 'principal@iaacademy.edu', role: 'principal' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', phone: '+1 (555) 012-3849', status: 'active' as const },
+    { id: 'u4', name: 'Prof. Robert Frost', email: 'teacher@iaacademy.edu', role: 'teacher' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', phone: '+1 (555) 018-4920', status: 'active' as const },
+    { id: 'u5', name: 'Emma Watson (Student)', email: 'student@iaacademy.edu', role: 'student' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', phone: '+1 (555) 017-3829', status: 'active' as const },
+    { id: 'u6', name: 'David Watson (Parent)', email: 'parent@iaacademy.edu', role: 'parent' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150', phone: '+1 (555) 016-5920', status: 'active' as const },
+    { id: 'u7', name: 'Sarah Jenkins', email: 'accountant@iaacademy.edu', role: 'accountant' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150', phone: '+1 (555) 015-8493', status: 'active' as const },
+    { id: 'u8', name: 'Claire Redfield', email: 'reception@iaacademy.edu', role: 'reception' as UserRole, schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150', phone: '+1 (555) 013-4928', status: 'active' as const }
   ],
   students: [
     {
@@ -94,7 +94,7 @@ const initialMockDb = {
       id: 't1',
       employeeId: 'TCH-101',
       name: 'Prof. Robert Frost',
-      email: 'teacher@edusphere.edu',
+      email: 'teacher@iaacademy.edu',
       phone: '+1 (555) 018-4920',
       qualification: 'M.Sc. Mathematics, Ph.D. Physics',
       experienceYears: 12,
@@ -107,7 +107,7 @@ const initialMockDb = {
       id: 't2',
       employeeId: 'TCH-102',
       name: 'Dr. Elizabeth Warren',
-      email: 'elizabeth.warren@edusphere.edu',
+      email: 'elizabeth.warren@iaacademy.edu',
       phone: '+1 (555) 019-8877',
       qualification: 'M.A. English Literature',
       experienceYears: 8,
@@ -140,7 +140,7 @@ const initialMockDb = {
       teacherName: 'Prof. Robert Frost',
       scheduledStartTime: '2026-12-18T09:00:00Z',
       durationMinutes: 45,
-      meetingLink: 'https://meet.edusphere.edu/math-10a-live',
+      meetingLink: 'https://meet.iaacademy.edu/math-10a-live',
       status: 'live' as const,
       participantsCount: 28,
       recordingUrl: '#'
@@ -156,7 +156,7 @@ const initialMockDb = {
       teacherName: 'Dr. Elizabeth Warren',
       scheduledStartTime: '2026-12-18T11:00:00Z',
       durationMinutes: 50,
-      meetingLink: 'https://meet.edusphere.edu/eng-10a-live',
+      meetingLink: 'https://meet.iaacademy.edu/eng-10a-live',
       status: 'scheduled' as const,
       participantsCount: 0
     }
@@ -258,7 +258,7 @@ const initialMockDb = {
     {
       id: 'notif1',
       title: 'Live Video Class Reminder',
-      message: 'Advanced Calculus & Functions is starting now. Join via EduSphere Live Portal.',
+      message: 'Advanced Calculus & Functions is starting now. Join via IA academy Live Portal.',
       recipientType: 'Class' as const,
       recipientId: 'c1',
       recipientName: 'Grade 10-A',
@@ -425,7 +425,7 @@ export default function App() {
       teacherName: currentUser.name,
       scheduledStartTime: newVideoForm.scheduledStartTime,
       durationMinutes: newVideoForm.durationMinutes,
-      meetingLink: 'https://meet.edusphere.edu/session-' + Math.random().toString(36).substring(7),
+      meetingLink: 'https://meet.iaacademy.edu/session-' + Math.random().toString(36).substring(7),
       status: 'scheduled',
       participantsCount: 0
     };
@@ -465,7 +465,7 @@ export default function App() {
   const endVideoMeeting = (id: string) => {
     setVideoMeetings(videoMeetings.map(m => {
       if (m.id === id) {
-        return { ...m, status: 'ended' as const, recordingUrl: 'https://recordings.edusphere.edu/play/' + id };
+        return { ...m, status: 'ended' as const, recordingUrl: 'https://recordings.iaacademy.edu/play/' + id };
       }
       return m;
     }));
@@ -502,7 +502,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">
-              EduSphere Pro
+              IA academy
             </h1>
             <p className="text-xs text-slate-400">Smart School Management System ERP</p>
           </div>
@@ -593,7 +593,7 @@ export default function App() {
               <div className="flex justify-between items-center">
                 <div>
                   <h2 className="text-2xl font-bold tracking-tight text-white">System Command & Overview</h2>
-                  <p className="text-sm text-slate-400">Real-time telemetry and operational metrics for EduSphere Pro</p>
+                  <p className="text-sm text-slate-400">Real-time telemetry and operational metrics for IA academy</p>
                 </div>
                 <div className="flex space-x-3">
                   <button 
@@ -1227,7 +1227,7 @@ export default function App() {
                     <span>PostgreSQL DDL Migration Script</span>
                   </h3>
                   <pre className="flex-1 bg-slate-950 p-4 rounded-xl text-xs font-mono text-emerald-300 overflow-x-auto border border-slate-800">
-{`-- PostgreSQL DDL Schema for EduSphere Pro ERP
+{`-- PostgreSQL DDL Schema for IA academy ERP
 CREATE TABLE schools (
     id VARCHAR(50) PRIMARY KEY,
     name VARCHAR(255) NOT NULL,

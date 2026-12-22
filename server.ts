@@ -11,14 +11,14 @@ app.use(express.json());
 // In-Memory Database State
 const db = {
   users: [
-    { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@edusphere.edu', role: 'super_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150', phone: '+1 (555) 019-2831', status: 'active' },
-    { id: 'u2', name: 'Eleanor Vance', email: 'admin@edusphere.edu', role: 'school_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', phone: '+1 (555) 014-9283', status: 'active' },
-    { id: 'u3', name: 'Marcus Sterling', email: 'principal@edusphere.edu', role: 'principal', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', phone: '+1 (555) 012-3849', status: 'active' },
-    { id: 'u4', name: 'Prof. Robert Frost', email: 'teacher@edusphere.edu', role: 'teacher', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', phone: '+1 (555) 018-4920', status: 'active' },
-    { id: 'u5', name: 'Emma Watson (Student)', email: 'student@edusphere.edu', role: 'student', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', phone: '+1 (555) 017-3829', status: 'active' },
-    { id: 'u6', name: 'David Watson (Parent)', email: 'parent@edusphere.edu', role: 'parent', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150', phone: '+1 (555) 016-5920', status: 'active' },
-    { id: 'u7', name: 'Sarah Jenkins', email: 'accountant@edusphere.edu', role: 'accountant', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150', phone: '+1 (555) 015-8493', status: 'active' },
-    { id: 'u8', name: 'Claire Redfield', email: 'reception@edusphere.edu', role: 'reception', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150', phone: '+1 (555) 013-4928', status: 'active' }
+    { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@iaacademy.edu', role: 'super_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150', phone: '+1 (555) 019-2831', status: 'active' },
+    { id: 'u2', name: 'Eleanor Vance', email: 'admin@iaacademy.edu', role: 'school_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', phone: '+1 (555) 014-9283', status: 'active' },
+    { id: 'u3', name: 'Marcus Sterling', email: 'principal@iaacademy.edu', role: 'principal', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', phone: '+1 (555) 012-3849', status: 'active' },
+    { id: 'u4', name: 'Prof. Robert Frost', email: 'teacher@iaacademy.edu', role: 'teacher', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', phone: '+1 (555) 018-4920', status: 'active' },
+    { id: 'u5', name: 'Emma Watson (Student)', email: 'student@iaacademy.edu', role: 'student', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', phone: '+1 (555) 017-3829', status: 'active' },
+    { id: 'u6', name: 'David Watson (Parent)', email: 'parent@iaacademy.edu', role: 'parent', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150', phone: '+1 (555) 016-5920', status: 'active' },
+    { id: 'u7', name: 'Sarah Jenkins', email: 'accountant@iaacademy.edu', role: 'accountant', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150', phone: '+1 (555) 015-8493', status: 'active' },
+    { id: 'u8', name: 'Claire Redfield', email: 'reception@iaacademy.edu', role: 'reception', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150', phone: '+1 (555) 013-4928', status: 'active' }
   ],
   students: [
     {
@@ -94,7 +94,7 @@ const db = {
       id: 't1',
       employeeId: 'TCH-101',
       name: 'Prof. Robert Frost',
-      email: 'teacher@edusphere.edu',
+      email: 'teacher@iaacademy.edu',
       phone: '+1 (555) 018-4920',
       qualification: 'M.Sc. Mathematics, Ph.D. Physics',
       experienceYears: 12,
@@ -107,7 +107,7 @@ const db = {
       id: 't2',
       employeeId: 'TCH-102',
       name: 'Dr. Elizabeth Warren',
-      email: 'elizabeth.warren@edusphere.edu',
+      email: 'elizabeth.warren@iaacademy.edu',
       phone: '+1 (555) 019-8877',
       qualification: 'M.A. English Literature',
       experienceYears: 8,
@@ -140,7 +140,7 @@ const db = {
       teacherName: 'Prof. Robert Frost',
       scheduledStartTime: '2026-12-18T09:00:00Z',
       durationMinutes: 45,
-      meetingLink: 'https://meet.edusphere.edu/math-10a-live',
+      meetingLink: 'https://meet.iaacademy.edu/math-10a-live',
       status: 'live',
       participantsCount: 28,
       recordingUrl: '#'
@@ -156,7 +156,7 @@ const db = {
       teacherName: 'Dr. Elizabeth Warren',
       scheduledStartTime: '2026-12-18T11:00:00Z',
       durationMinutes: 50,
-      meetingLink: 'https://meet.edusphere.edu/eng-10a-live',
+      meetingLink: 'https://meet.iaacademy.edu/eng-10a-live',
       status: 'scheduled',
       participantsCount: 0
     }
@@ -258,7 +258,7 @@ const db = {
     {
       id: 'notif1',
       title: 'Live Video Class Reminder',
-      message: 'Advanced Calculus & Functions is starting now. Join via EduSphere Live Portal.',
+      message: 'Advanced Calculus & Functions is starting now. Join via IA academy Live Portal.',
       recipientType: 'Class',
       recipientId: 'c1',
       recipientName: 'Grade 10-A',
@@ -287,7 +287,7 @@ const db = {
       userName: 'Dr. Arthur Pendelton',
       role: 'super_admin',
       action: 'SYSTEM_BOOTSTRAP',
-      details: 'Initialized EduSphere Pro School Management ERP clusters successfully.',
+      details: 'Initialized IA academy School Management ERP clusters successfully.',
       timestamp: '2026-12-18 08:00:00 AM',
       ipAddress: '192.168.1.10'
     }
@@ -386,7 +386,7 @@ app.post('/api/video-meetings', (req: Request, res: Response) => {
     ...req.body,
     status: 'scheduled',
     participantsCount: 0,
-    meetingLink: `https://meet.edusphere.edu/session-${Math.random().toString(36).substring(7)}`
+    meetingLink: `https://meet.iaacademy.edu/session-${Math.random().toString(36).substring(7)}`
   };
   db.videoMeetings.push(newMeeting);
 
@@ -423,7 +423,7 @@ app.post('/api/video-meetings/:id/end', (req: Request, res: Response) => {
   if (meeting) {
     meeting.status = 'ended';
     meeting.actualDurationMinutes = 45;
-    meeting.recordingUrl = 'https://recordings.edusphere.edu/play/' + meeting.id;
+    meeting.recordingUrl = 'https://recordings.iaacademy.edu/play/' + meeting.id;
     res.json({ success: true, meeting });
   } else {
     res.status(404).json({ success: false });
@@ -524,7 +524,7 @@ app.get('/api/database/schema', (req: Request, res: Response) => {
       { name: 'notifications', columns: ['id (PK)', 'title', 'message', 'recipient_type', 'channel', 'status', 'sent_at'] },
       { name: 'audit_logs', columns: ['id (PK)', 'user_id (FK)', 'action', 'details', 'timestamp', 'ip_address'] }
     ],
-    sqlScript: `-- PostgreSQL DDL Schema for EduSphere Pro ERP
+    sqlScript: `-- PostgreSQL DDL Schema for IA academy ERP
 CREATE TABLE schools (
     id VARCHAR(50) PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
@@ -616,5 +616,5 @@ if (process.env.NODE_ENV !== 'production') {
 
 const PORT = 3000;
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`EduSphere Pro School ERP Backend running on http://localhost:${PORT}`);
+  console.log(`IA academy School ERP Backend running on http://localhost:${PORT}`);
 });
