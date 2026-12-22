@@ -1,6 +1,31 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  initialSubscriptionPlans,
+  initialTenants,
+  initialTenantAdmins,
+  initialTenantInvitations,
+  initialTenantSubscriptions,
+  initialSubscriptionInvoices,
+  initialPlatformUsers,
+  initialPlatformAuditLogs,
+  initialTenantAuditLogs,
+  initialUsers,
+  initialStudents,
+  initialTeachers,
+  initialClasses,
+  initialTimetables,
+  initialVideoMeetings,
+  initialAttendance,
+  initialHomework,
+  initialExaminations,
+  initialExamResults,
+  initialFees,
+  initialNotifications,
+  TENANT_REPORTED_STUDENT_COUNTS,
+} from './src/data/platformSeed.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -8,613 +33,533 @@ const __dirname = path.dirname(__filename);
 const app = express();
 app.use(express.json());
 
-// In-Memory Database State
-const db = {
-  users: [
-    { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@iaacademy.edu', role: 'super_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150', phone: '+1 (555) 019-2831', status: 'active' },
-    { id: 'u2', name: 'Eleanor Vance', email: 'admin@iaacademy.edu', role: 'school_admin', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', phone: '+1 (555) 014-9283', status: 'active' },
-    { id: 'u3', name: 'Marcus Sterling', email: 'principal@iaacademy.edu', role: 'principal', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', phone: '+1 (555) 012-3849', status: 'active' },
-    { id: 'u4', name: 'Prof. Robert Frost', email: 'teacher@iaacademy.edu', role: 'teacher', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', phone: '+1 (555) 018-4920', status: 'active' },
-    { id: 'u5', name: 'Emma Watson (Student)', email: 'student@iaacademy.edu', role: 'student', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', phone: '+1 (555) 017-3829', status: 'active' },
-    { id: 'u6', name: 'David Watson (Parent)', email: 'parent@iaacademy.edu', role: 'parent', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150', phone: '+1 (555) 016-5920', status: 'active' },
-    { id: 'u7', name: 'Sarah Jenkins', email: 'accountant@iaacademy.edu', role: 'accountant', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150', phone: '+1 (555) 015-8493', status: 'active' },
-    { id: 'u8', name: 'Claire Redfield', email: 'reception@iaacademy.edu', role: 'reception', schoolId: 'SCH-001', avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150', phone: '+1 (555) 013-4928', status: 'active' }
-  ],
-  students: [
-    {
-      id: 's1',
-      admissionNo: 'ADM-2026-001',
-      name: 'Emma Watson',
-      gender: 'Female',
-      dob: '2010-05-14',
-      classId: 'c1',
-      className: 'Grade 10',
-      section: 'A',
-      rollNo: 12,
-      parentId: 'u6',
-      parentName: 'David Watson',
-      parentPhone: '+1 (555) 016-5920',
-      address: '742 Evergreen Terrace, Springfield',
-      emergencyContact: '+1 (555) 019-9999',
-      admissionDate: '2022-04-01',
-      avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
-      documents: [
-        { id: 'd1', name: 'Birth Certificate.pdf', type: 'PDF', url: '#' },
-        { id: 'd2', name: 'Previous Report Card.pdf', type: 'PDF', url: '#' }
-      ],
-      attendancePercentage: 94.5
-    },
-    {
-      id: 's2',
-      admissionNo: 'ADM-2026-002',
-      name: 'Liam Smith',
-      gender: 'Male',
-      dob: '2010-08-22',
-      classId: 'c1',
-      className: 'Grade 10',
-      section: 'A',
-      rollNo: 15,
-      parentId: 'u6',
-      parentName: 'John Smith',
-      parentPhone: '+1 (555) 014-1122',
-      address: '123 Maple Street, Springfield',
-      emergencyContact: '+1 (555) 014-3344',
-      admissionDate: '2022-04-01',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-      documents: [
-        { id: 'd3', name: 'Transfer Certificate.pdf', type: 'PDF', url: '#' }
-      ],
-      attendancePercentage: 88.0
-    },
-    {
-      id: 's3',
-      admissionNo: 'ADM-2026-003',
-      name: 'Sophia Chen',
-      gender: 'Female',
-      dob: '2011-01-19',
-      classId: 'c2',
-      className: 'Grade 9',
-      section: 'B',
-      rollNo: 4,
-      parentId: 'u6',
-      parentName: 'Mei Chen',
-      parentPhone: '+1 (555) 013-5566',
-      address: '456 Oak Avenue, Springfield',
-      emergencyContact: '+1 (555) 013-7788',
-      admissionDate: '2023-04-01',
-      avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150',
-      documents: [
-        { id: 'd4', name: 'ID Proof.pdf', type: 'PDF', url: '#' }
-      ],
-      attendancePercentage: 96.2
-    }
-  ],
-  teachers: [
-    {
-      id: 't1',
-      employeeId: 'TCH-101',
-      name: 'Prof. Robert Frost',
-      email: 'teacher@iaacademy.edu',
-      phone: '+1 (555) 018-4920',
-      qualification: 'M.Sc. Mathematics, Ph.D. Physics',
-      experienceYears: 12,
-      subjects: ['Advanced Mathematics', 'Physics'],
-      assignedClasses: ['Grade 10-A', 'Grade 10-B', 'Grade 9-A'],
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
-      status: 'Active'
-    },
-    {
-      id: 't2',
-      employeeId: 'TCH-102',
-      name: 'Dr. Elizabeth Warren',
-      email: 'elizabeth.warren@iaacademy.edu',
-      phone: '+1 (555) 019-8877',
-      qualification: 'M.A. English Literature',
-      experienceYears: 8,
-      subjects: ['English Literature', 'Creative Writing'],
-      assignedClasses: ['Grade 10-A', 'Grade 9-B'],
-      avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150',
-      status: 'Active'
-    }
-  ],
-  classes: [
-    { id: 'c1', name: 'Grade 10', section: 'A', academicYear: '2026-2027', classTeacherId: 't1', classTeacherName: 'Prof. Robert Frost', roomNumber: 'Room 302', capacity: 35, studentCount: 30 },
-    { id: 'c2', name: 'Grade 9', section: 'B', academicYear: '2026-2027', classTeacherId: 't2', classTeacherName: 'Dr. Elizabeth Warren', roomNumber: 'Room 204', capacity: 35, studentCount: 28 },
-    { id: 'c3', name: 'Grade 11', section: 'A', academicYear: '2026-2027', classTeacherId: 't1', classTeacherName: 'Prof. Robert Frost', roomNumber: 'Room 401', capacity: 30, studentCount: 25 }
-  ],
-  timetables: [
-    { id: 'tt1', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 1, startTime: '08:30 AM', endTime: '09:20 AM', subject: 'Advanced Mathematics', teacherId: 't1', teacherName: 'Prof. Robert Frost', roomNumber: 'Room 302' },
-    { id: 'tt2', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 2, startTime: '09:25 AM', endTime: '10:15 AM', subject: 'English Literature', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', roomNumber: 'Room 302' },
-    { id: 'tt3', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 3, startTime: '10:30 AM', endTime: '11:20 AM', subject: 'Physics', teacherId: 't1', teacherName: 'Prof. Robert Frost', roomNumber: 'Lab 2' },
-    { id: 'tt4', classId: 'c2', className: 'Grade 9', section: 'B', dayOfWeek: 'Monday', periodNumber: 1, startTime: '08:30 AM', endTime: '09:20 AM', subject: 'English Literature', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', roomNumber: 'Room 204' }
-  ],
-  videoMeetings: [
-    {
-      id: 'vm1',
-      title: 'Advanced Calculus & Functions Live Class',
-      subject: 'Advanced Mathematics',
-      classId: 'c1',
-      className: 'Grade 10',
-      section: 'A',
-      teacherId: 't1',
-      teacherName: 'Prof. Robert Frost',
-      scheduledStartTime: '2026-12-18T09:00:00Z',
-      durationMinutes: 45,
-      meetingLink: 'https://meet.iaacademy.edu/math-10a-live',
-      status: 'live',
-      participantsCount: 28,
-      recordingUrl: '#'
-    },
-    {
-      id: 'vm2',
-      title: 'Shakespearean Drama & Poetry Analysis',
-      subject: 'English Literature',
-      classId: 'c1',
-      className: 'Grade 10',
-      section: 'A',
-      teacherId: 't2',
-      teacherName: 'Dr. Elizabeth Warren',
-      scheduledStartTime: '2026-12-18T11:00:00Z',
-      durationMinutes: 50,
-      meetingLink: 'https://meet.iaacademy.edu/eng-10a-live',
-      status: 'scheduled',
-      participantsCount: 0
-    }
-  ],
-  attendance: [
-    { id: 'att1', studentId: 's1', studentName: 'Emma Watson', classId: 'c1', className: 'Grade 10', section: 'A', date: '2026-12-18', status: 'Present', recordedBy: 'Prof. Robert Frost', method: 'Video Session' },
-    { id: 'att2', studentId: 's2', studentName: 'Liam Smith', classId: 'c1', className: 'Grade 10', section: 'A', date: '2026-12-18', status: 'Late', recordedBy: 'Prof. Robert Frost', method: 'QR Code', remarks: 'Arrived 10 mins late due to transport' },
-    { id: 'att3', studentId: 's3', studentName: 'Sophia Chen', classId: 'c2', className: 'Grade 9', section: 'B', date: '2026-12-18', status: 'Present', recordedBy: 'Dr. Elizabeth Warren', method: 'Manual' }
-  ],
-  homework: [
-    {
-      id: 'hw1',
-      title: 'Trigonometric Identities Problem Set #4',
-      description: 'Solve problems 1 through 15 on page 214 of the textbook. Show all intermediate steps clearly.',
-      subject: 'Advanced Mathematics',
-      classId: 'c1',
-      className: 'Grade 10',
-      section: 'A',
-      teacherId: 't1',
-      teacherName: 'Prof. Robert Frost',
-      assignedDate: '2026-12-17',
-      dueDate: '2026-12-20',
-      attachments: [{ name: 'Trig_Problems_2026.pdf', url: '#' }],
-      submissionsCount: 24,
-      totalStudents: 30
-    }
-  ],
-  examinations: [
-    {
-      id: 'ex1',
-      title: 'First Semester Mid-Term Examination',
-      term: 'Mid Term',
-      classId: 'c1',
-      className: 'Grade 10',
-      startDate: '2026-12-25',
-      endDate: '2027-01-05',
-      status: 'Upcoming'
-    }
-  ],
-  examResults: [
-    {
-      id: 'er1',
-      examId: 'ex0',
-      examTitle: 'Unit Test 1',
-      studentId: 's1',
-      studentName: 'Emma Watson',
-      className: 'Grade 10-A',
-      subjects: [
-        { subject: 'Advanced Mathematics', maxMarks: 100, obtainedMarks: 94, grade: 'A+' },
-        { subject: 'Physics', maxMarks: 100, obtainedMarks: 89, grade: 'A' },
-        { subject: 'English Literature', maxMarks: 100, obtainedMarks: 96, grade: 'A+' }
-      ],
-      totalMax: 300,
-      totalObtained: 279,
-      percentage: 93.0,
-      finalGrade: 'A+',
-      remarks: 'Outstanding academic performance!'
-    }
-  ],
-  fees: [
-    {
-      id: 'fee1',
-      invoiceNo: 'INV-2026-001',
-      studentId: 's1',
-      studentName: 'Emma Watson',
-      className: 'Grade 10-A',
-      term: 'Second Semester Tuition Fee',
-      dueDate: '2026-12-31',
-      totalAmount: 1250.00,
-      paidAmount: 1250.00,
-      status: 'Paid',
-      items: [
-        { description: 'Tuition Fee', amount: 1000.00 },
-        { description: 'Laboratory Fee', amount: 150.00 },
-        { description: 'Library & Digital Portal', amount: 100.00 }
-      ],
-      paymentDate: '2026-12-05',
-      transactionRef: 'TXN-9849203948'
-    },
-    {
-      id: 'fee2',
-      invoiceNo: 'INV-2026-002',
-      studentId: 's2',
-      studentName: 'Liam Smith',
-      className: 'Grade 10-A',
-      term: 'Second Semester Tuition Fee',
-      dueDate: '2026-12-31',
-      totalAmount: 1250.00,
-      paidAmount: 0.00,
-      status: 'Pending',
-      items: [
-        { description: 'Tuition Fee', amount: 1000.00 },
-        { description: 'Laboratory Fee', amount: 150.00 },
-        { description: 'Library & Digital Portal', amount: 100.00 }
-      ]
-    }
-  ],
-  notifications: [
-    {
-      id: 'notif1',
-      title: 'Live Video Class Reminder',
-      message: 'Advanced Calculus & Functions is starting now. Join via IA academy Live Portal.',
-      recipientType: 'Class',
-      recipientId: 'c1',
-      recipientName: 'Grade 10-A',
-      channel: 'WhatsApp',
-      status: 'Delivered',
-      sentAt: '2026-12-18 08:50 AM',
-      category: 'VideoClass'
-    },
-    {
-      id: 'notif2',
-      title: 'Fee Payment Overdue Notice',
-      message: 'Dear Parent, second semester fee invoice INV-2026-002 is pending for Liam Smith.',
-      recipientType: 'Parent',
-      recipientId: 'u6',
-      recipientName: 'David Watson',
-      channel: 'SMS',
-      status: 'Sent',
-      sentAt: '2026-12-18 08:00 AM',
-      category: 'Fee'
-    }
-  ],
-  auditLogs: [
-    {
-      id: 'al1',
-      userId: 'u1',
-      userName: 'Dr. Arthur Pendelton',
-      role: 'super_admin',
-      action: 'SYSTEM_BOOTSTRAP',
-      details: 'Initialized IA academy School Management ERP clusters successfully.',
-      timestamp: '2026-12-18 08:00:00 AM',
-      ipAddress: '192.168.1.10'
-    }
-  ]
+// Ephemeral HMAC signing secret (use process.env.JWT_SECRET in production)
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface SessionPayload {
+  userId: string;
+  role: string;
+  tenantId?: string;
+  isPlatformSuperAdmin: boolean;
+  exp: number;
+}
+
+const signToken = (payload: SessionPayload): string => {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
 };
 
-// REST API Endpoints
-
-// 1. Users & Roles
-app.get('/api/users', (req: Request, res: Response) => {
-  res.json(db.users);
-});
-
-app.post('/api/users/switch-role', (req: Request, res: Response) => {
-  const { role } = req.body;
-  const user = db.users.find(u => u.role === role);
-  if (user) {
-    res.json({ success: true, user });
-  } else {
-    res.status(404).json({ success: false, message: 'Role not found' });
+const verifyToken = (token: string): SessionPayload | null => {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
   }
-});
+};
 
-// 2. Students
-app.get('/api/students', (req: Request, res: Response) => {
-  res.json(db.students);
-});
+// In-memory rate limiter for /api/auth/login
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
-app.post('/api/students', (req: Request, res: Response) => {
-  const newStudent = { id: 's_' + Date.now(), ...req.body, attendancePercentage: 100.0, documents: [] };
-  db.students.push(newStudent);
-  db.auditLogs.unshift({
-    id: 'al_' + Date.now(),
-    userId: 'u2',
-    userName: 'Eleanor Vance',
-    role: 'school_admin',
-    action: 'CREATE_STUDENT',
-    details: `Registered new student: ${newStudent.name} (${newStudent.admissionNo})`,
-    timestamp: new Date().toLocaleString(),
-    ipAddress: '192.168.1.15'
-  });
-  res.json({ success: true, student: newStudent });
-});
+const db = {
+  plans: structuredClone(initialSubscriptionPlans),
+  tenants: structuredClone(initialTenants),
+  tenantAdmins: structuredClone(initialTenantAdmins),
+  invitations: structuredClone(initialTenantInvitations),
+  subscriptions: structuredClone(initialTenantSubscriptions),
+  subscriptionInvoices: structuredClone(initialSubscriptionInvoices),
+  platformUsers: structuredClone(initialPlatformUsers),
+  platformAuditLogs: structuredClone(initialPlatformAuditLogs),
+  tenantAuditLogs: structuredClone(initialTenantAuditLogs),
+  users: structuredClone(initialUsers),
+  students: structuredClone(initialStudents),
+  teachers: structuredClone(initialTeachers),
+  classes: structuredClone(initialClasses),
+  timetables: structuredClone(initialTimetables),
+  videoMeetings: structuredClone(initialVideoMeetings),
+  attendance: structuredClone(initialAttendance),
+  homework: structuredClone(initialHomework),
+  examinations: structuredClone(initialExaminations),
+  examResults: structuredClone(initialExamResults),
+  fees: structuredClone(initialFees),
+  notifications: structuredClone(initialNotifications),
+};
 
-// 3. Teachers
-app.get('/api/teachers', (req: Request, res: Response) => {
-  res.json(db.teachers);
-});
+interface AuthedRequest extends Request {
+  session?: SessionPayload;
+}
 
-// 4. Classes
-app.get('/api/classes', (req: Request, res: Response) => {
-  res.json(db.classes);
-});
-
-// 5. Timetable
-app.get('/api/timetables', (req: Request, res: Response) => {
-  res.json(db.timetables);
-});
-
-app.post('/api/timetables/reschedule', (req: Request, res: Response) => {
-  const { id, newDay, newStartTime, newEndTime, reason } = req.body;
-  const entry = db.timetables.find(t => t.id === id);
-  if (entry) {
-    if (newDay) entry.dayOfWeek = newDay;
-    if (newStartTime) entry.startTime = newStartTime;
-    if (newEndTime) entry.endTime = newEndTime;
-    
-    // Broadcast notification
-    db.notifications.unshift({
-      id: 'notif_' + Date.now(),
-      title: 'Class Rescheduled Notice',
-      message: `${entry.subject} for ${entry.className}-${entry.section} has been rescheduled to ${entry.dayOfWeek} ${entry.startTime}. Reason: ${reason || 'Administrative update'}`,
-      recipientType: 'Class',
-      recipientId: entry.classId,
-      recipientName: `${entry.className}-${entry.section}`,
-      channel: 'WhatsApp',
-      status: 'Delivered',
-      sentAt: new Date().toLocaleString(),
-      category: 'Timetable'
-    });
-
-    res.json({ success: true, entry });
-  } else {
-    res.status(404).json({ success: false, message: 'Timetable entry not found' });
+const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
   }
-});
+  const payload = verifyToken(auth.slice(7));
+  if (!payload) {
+    res.status(401).json({ error: 'Invalid or expired session token' });
+    return;
+  }
+  req.session = payload;
+  next();
+};
 
-// 6. Video Meetings
-app.get('/api/video-meetings', (req: Request, res: Response) => {
-  res.json(db.videoMeetings);
-});
+const requireSuperAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (!req.session?.isPlatformSuperAdmin) {
+    res.status(403).json({ error: 'Platform Super Admin privileges required' });
+    return;
+  }
+  next();
+};
 
-app.post('/api/video-meetings', (req: Request, res: Response) => {
-  const newMeeting = {
-    id: 'vm_' + Date.now(),
-    ...req.body,
-    status: 'scheduled',
-    participantsCount: 0,
-    meetingLink: `https://meet.iaacademy.edu/session-${Math.random().toString(36).substring(7)}`
+// Derive tenant strictly from authenticated session — NEVER trust body/query tenant_id
+const resolveTenantScope = (req: AuthedRequest, res: Response): string | null => {
+  if (!req.session) {
+    res.status(401).json({ error: 'Authentication required' });
+    return null;
+  }
+  if (!req.session.tenantId) {
+    res.status(400).json({ error: 'No tenant context bound to this session' });
+    return null;
+  }
+  const tenant = db.tenants.find(t => t.id === req.session!.tenantId);
+  if (!tenant) {
+    res.status(404).json({ error: 'Authorized tenant not found' });
+    return null;
+  }
+  if (tenant.status === 'Suspended' || tenant.status === 'Deactivated') {
+    res.status(403).json({ error: `School access is currently ${tenant.status.toLowerCase()}. Contact Platform Super Admin.` });
+    return null;
+  }
+  return tenant.id;
+};
+
+const slugify = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'school';
+
+// Auth & School-Specific Login
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const ip = req.ip || 'unknown';
+  const now = Date.now();
+  const bucket = loginAttempts.get(ip);
+  if (bucket && bucket.resetAt > now && bucket.count >= 25) {
+    res.status(429).json({ error: 'Too many login attempts. Please wait a minute.' });
+    return;
+  }
+  if (!bucket || bucket.resetAt <= now) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + 60_000 });
+  } else {
+    bucket.count += 1;
+  }
+
+  const { email, schoolSlug } = req.body as { email?: string; schoolSlug?: string };
+  if (!email) {
+    res.status(400).json({ error: 'Email is required' });
+    return;
+  }
+  const user = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+  if (!user) {
+    res.status(401).json({ error: 'Invalid credentials for this account' });
+    return;
+  }
+  const isSuperAdmin = user.role === 'super_admin';
+
+  // Enforce school-specific login binding — URL/slug cannot reassign a user to another tenant
+  if (schoolSlug && !isSuperAdmin) {
+    const requestedTenant = db.tenants.find(t => t.slug === schoolSlug);
+    if (!requestedTenant || requestedTenant.id !== user.tenantId) {
+      res.status(403).json({ error: 'Cross-tenant login denied. Account does not belong to this school.' });
+      return;
+    }
+  }
+
+  const payload: SessionPayload = {
+    userId: user.id,
+    role: user.role,
+    tenantId: isSuperAdmin ? (schoolSlug ? db.tenants.find(t => t.slug === schoolSlug)?.id : undefined) : user.tenantId,
+    isPlatformSuperAdmin: isSuperAdmin,
+    exp: now + 8 * 60 * 60 * 1000,
   };
-  db.videoMeetings.push(newMeeting);
-
-  // Notify class
-  db.notifications.unshift({
-    id: 'notif_' + Date.now(),
-    title: 'New Video Class Scheduled',
-    message: `${newMeeting.title} (${newMeeting.subject}) scheduled by ${newMeeting.teacherName} for ${newMeeting.scheduledStartTime}.`,
-    recipientType: 'Class',
-    recipientId: newMeeting.classId,
-    recipientName: `${newMeeting.className}-${newMeeting.section}`,
-    channel: 'Push',
-    status: 'Delivered',
-    sentAt: new Date().toLocaleString(),
-    category: 'VideoClass'
-  });
-
-  res.json({ success: true, meeting: newMeeting });
-});
-
-app.post('/api/video-meetings/:id/start', (req: Request, res: Response) => {
-  const meeting = db.videoMeetings.find(m => m.id === req.params.id);
-  if (meeting) {
-    meeting.status = 'live';
-    meeting.participantsCount = 28;
-    res.json({ success: true, meeting });
-  } else {
-    res.status(404).json({ success: false });
-  }
-});
-
-app.post('/api/video-meetings/:id/end', (req: Request, res: Response) => {
-  const meeting: any = db.videoMeetings.find(m => m.id === req.params.id);
-  if (meeting) {
-    meeting.status = 'ended';
-    meeting.actualDurationMinutes = 45;
-    meeting.recordingUrl = 'https://recordings.iaacademy.edu/play/' + meeting.id;
-    res.json({ success: true, meeting });
-  } else {
-    res.status(404).json({ success: false });
-  }
-});
-
-// 7. Attendance
-app.get('/api/attendance', (req: Request, res: Response) => {
-  res.json(db.attendance);
-});
-
-app.post('/api/attendance', (req: Request, res: Response) => {
-  const record = { id: 'att_' + Date.now(), ...req.body, date: new Date().toISOString().split('T')[0] };
-  db.attendance.unshift(record);
-
-  if (record.status === 'Absent') {
-    db.notifications.unshift({
-      id: 'notif_' + Date.now(),
-      title: 'Student Absence Alert',
-      message: `Dear Parent, your child ${record.studentName} was marked ABSENT today (${record.date}). Please contact school office if incorrect.`,
-      recipientType: 'Parent',
-      recipientId: 'parent_general',
-      recipientName: record.studentName + ' Parent',
-      channel: 'WhatsApp',
-      status: 'Delivered',
-      sentAt: new Date().toLocaleString(),
-      category: 'Absence'
-    });
-  }
-
-  res.json({ success: true, record });
-});
-
-// 8. Homework
-app.get('/api/homework', (req: Request, res: Response) => {
-  res.json(db.homework);
-});
-
-app.post('/api/homework', (req: Request, res: Response) => {
-  const hw = { id: 'hw_' + Date.now(), ...req.body, submissionsCount: 0, totalStudents: 30, assignedDate: new Date().toISOString().split('T')[0] };
-  db.homework.unshift(hw);
-  res.json({ success: true, homework: hw });
-});
-
-// 9. Examinations & Results
-app.get('/api/examinations', (req: Request, res: Response) => {
-  res.json(db.examinations);
-});
-
-app.get('/api/exam-results', (req: Request, res: Response) => {
-  res.json(db.examResults);
-});
-
-// 10. Fee Management
-app.get('/api/fees', (req: Request, res: Response) => {
-  res.json(db.fees);
-});
-
-app.post('/api/fees/:id/pay', (req: Request, res: Response) => {
-  const fee = db.fees.find(f => f.id === req.params.id);
-  if (fee) {
-    fee.paidAmount = fee.totalAmount;
-    fee.status = 'Paid';
-    fee.paymentDate = new Date().toISOString().split('T')[0];
-    fee.transactionRef = 'TXN-' + Math.floor(100000000 + Math.random() * 900000000);
-    res.json({ success: true, fee });
-  } else {
-    res.status(404).json({ success: false });
-  }
-});
-
-// 11. Notifications
-app.get('/api/notifications', (req: Request, res: Response) => {
-  res.json(db.notifications);
-});
-
-app.post('/api/notifications', (req: Request, res: Response) => {
-  const notif = { id: 'notif_' + Date.now(), ...req.body, status: 'Delivered', sentAt: new Date().toLocaleString() };
-  db.notifications.unshift(notif);
-  res.json({ success: true, notification: notif });
-});
-
-// 12. Database SQL Schema & ER Diagram Endpoint
-app.get('/api/database/schema', (req: Request, res: Response) => {
+  const token = signToken(payload);
   res.json({
-    tables: [
-      { name: 'users', columns: ['id (PK)', 'name', 'email', 'role', 'school_id', 'phone', 'status', 'created_at'] },
-      { name: 'students', columns: ['id (PK)', 'admission_no', 'name', 'gender', 'dob', 'class_id (FK)', 'parent_id (FK)', 'attendance_percentage'] },
-      { name: 'teachers', columns: ['id (PK)', 'employee_id', 'name', 'email', 'qualification', 'experience_years'] },
-      { name: 'classes', columns: ['id (PK)', 'name', 'section', 'academic_year', 'class_teacher_id (FK)', 'room_number'] },
-      { name: 'timetables', columns: ['id (PK)', 'class_id (FK)', 'day_of_week', 'period_number', 'start_time', 'end_time', 'subject', 'teacher_id (FK)'] },
-      { name: 'video_meetings', columns: ['id (PK)', 'title', 'subject', 'class_id (FK)', 'teacher_id (FK)', 'scheduled_start_time', 'meeting_link', 'status'] },
-      { name: 'attendance', columns: ['id (PK)', 'student_id (FK)', 'class_id (FK)', 'date', 'status', 'recorded_by', 'method'] },
-      { name: 'homework', columns: ['id (PK)', 'title', 'description', 'class_id (FK)', 'teacher_id (FK)', 'due_date'] },
-      { name: 'examinations', columns: ['id (PK)', 'title', 'term', 'class_id (FK)', 'start_date', 'end_date'] },
-      { name: 'examination_results', columns: ['id (PK)', 'exam_id (FK)', 'student_id (FK)', 'subjects_json', 'total_obtained', 'percentage', 'final_grade'] },
-      { name: 'fees', columns: ['id (PK)', 'invoice_no', 'student_id (FK)', 'term', 'due_date', 'total_amount', 'paid_amount', 'status'] },
-      { name: 'notifications', columns: ['id (PK)', 'title', 'message', 'recipient_type', 'channel', 'status', 'sent_at'] },
-      { name: 'audit_logs', columns: ['id (PK)', 'user_id (FK)', 'action', 'details', 'timestamp', 'ip_address'] }
-    ],
-    sqlScript: `-- PostgreSQL DDL Schema for IA academy ERP
-CREATE TABLE schools (
-    id VARCHAR(50) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    code VARCHAR(50) UNIQUE NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE users (
-    id VARCHAR(50) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) UNIQUE NOT NULL,
-    role VARCHAR(50) NOT NULL,
-    school_id VARCHAR(50) REFERENCES schools(id),
-    phone VARCHAR(50),
-    status VARCHAR(20) DEFAULT 'active',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE students (
-    id VARCHAR(50) PRIMARY KEY,
-    admission_no VARCHAR(50) UNIQUE NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    gender VARCHAR(20),
-    dob DATE,
-    class_id VARCHAR(50),
-    section VARCHAR(10),
-    roll_no INT,
-    parent_id VARCHAR(50) REFERENCES users(id),
-    address TEXT,
-    emergency_contact VARCHAR(50),
-    admission_date DATE,
-    attendance_percentage DECIMAL(5,2) DEFAULT 100.00
-);
-
-CREATE TABLE timetables (
-    id VARCHAR(50) PRIMARY KEY,
-    class_id VARCHAR(50),
-    day_of_week VARCHAR(20),
-    period_number INT,
-    start_time VARCHAR(20),
-    end_time VARCHAR(20),
-    subject VARCHAR(100),
-    teacher_id VARCHAR(50) REFERENCES users(id)
-);
-
-CREATE TABLE attendance (
-    id VARCHAR(50) PRIMARY KEY,
-    student_id VARCHAR(50) REFERENCES students(id),
-    date DATE NOT NULL,
-    status VARCHAR(20) NOT NULL,
-    recorded_by VARCHAR(100),
-    method VARCHAR(50)
-);
-
-CREATE INDEX idx_attendance_date ON attendance(date);
-CREATE INDEX idx_students_class ON students(class_id);`
+    token,
+    user,
+    activeTenantId: payload.tenantId,
+    isPlatformSuperAdmin: isSuperAdmin,
+    expiresAt: new Date(payload.exp).toISOString(),
   });
 });
 
-// 13. Analytics Overview
-app.get('/api/analytics/overview', (req: Request, res: Response) => {
+// ========================
+// MODULE 23: PLATFORM ADMIN APIs
+// ========================
+app.get('/api/platform/tenants', requireAuth, requireSuperAdmin, (_req: Request, res: Response) => {
+  res.json(
+    db.tenants.map(t => ({
+      ...t,
+      actualStudents: db.students.filter(s => s.tenantId === t.id).length,
+      reportedStudents: TENANT_REPORTED_STUDENT_COUNTS[t.id] ?? db.students.filter(s => s.tenantId === t.id).length,
+    }))
+  );
+});
+
+app.get('/api/platform/tenants/:tenantId', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.params.tenantId);
+  if (!tenant) {
+    res.status(404).json({ error: 'Tenant not found' });
+    return;
+  }
   res.json({
-    totalStudents: db.students.length + 342,
-    totalTeachers: db.teachers.length + 45,
-    totalClasses: db.classes.length + 18,
-    todaysAttendancePercentage: 94.8,
-    absentStudentsCount: 18,
-    upcomingClassesCount: db.videoMeetings.filter(m => m.status === 'scheduled').length,
-    liveClassesCount: db.videoMeetings.filter(m => m.status === 'live').length,
-    upcomingExamsCount: db.examinations.length,
-    pendingFeeCollections: '$42,500',
-    recentNotificationsCount: db.notifications.length
+    tenant,
+    admins: db.tenantAdmins.filter(a => a.tenantId === tenant.id),
+    subscriptions: db.subscriptions.filter(s => s.tenantId === tenant.id),
+    invoices: db.subscriptionInvoices.filter(i => i.tenantId === tenant.id),
+    invitations: db.invitations.filter(i => i.tenantId === tenant.id),
+    auditLogs: db.tenantAuditLogs.filter(l => l.tenantId === tenant.id),
   });
+});
+
+app.post('/api/platform/tenants', requireAuth, requireSuperAdmin, (req: AuthedRequest, res: Response) => {
+  const body = req.body;
+  if (!body.name || !body.email) {
+    res.status(400).json({ error: 'School name and email are required' });
+    return;
+  }
+  const nextNum = db.tenants.length + 1;
+  const tenantId = `TEN-2026-${String(nextNum).padStart(4, '0')}`;
+  const slug = slugify(body.name);
+  const schoolCode = (body.schoolCode || body.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SCH') + '-' + String(nextNum).padStart(3, '0');
+  const plan = db.plans.find(p => p.id === body.planId || p.code === body.planCode) || db.plans[0];
+
+  const newTenant = {
+    id: tenantId,
+    schoolCode,
+    slug,
+    name: body.name,
+    logo: body.logo,
+    registrationNumber: body.registrationNumber || `REG-${new Date().getFullYear()}-${String(1000 + nextNum)}`,
+    schoolType: body.schoolType || 'Private',
+    schoolBoard: body.schoolBoard || 'CBSE',
+    address: body.address || '',
+    city: body.city || '',
+    state: body.state || '',
+    country: body.country || 'India',
+    pinCode: body.pinCode || '',
+    email: body.email,
+    contactNumber: body.contactNumber || '',
+    principalName: body.principalName || '',
+    website: body.website || '',
+    academicYear: body.academicYear || '2026-2027',
+    studentCapacity: Number(body.studentCapacity) || (plan.studentLimit > 0 ? plan.studentLimit : 5000),
+    planId: plan.id,
+    planCode: plan.code,
+    subscriptionStartDate: body.subscriptionStartDate || new Date().toISOString().split('T')[0],
+    subscriptionExpiryDate: body.subscriptionExpiryDate || '2027-12-31',
+    status: body.status || 'Trial',
+    enabledModules: body.enabledModules || [...plan.modules],
+    dashboardUrl: `/s/${slug}`,
+    createdAt: new Date().toISOString().split('T')[0],
+    totalTeachersCount: 0,
+    totalAdminsCount: 1,
+  };
+  db.tenants.unshift(newTenant);
+
+  const adminEmail = body.adminEmail || body.email;
+  const adminName = body.adminName || body.principalName || `${body.name} Admin`;
+  const tempPassword = `IA@${crypto.randomBytes(4).toString('hex')}`;
+  const invitationToken = `inv_${crypto.randomBytes(8).toString('hex')}`;
+
+  db.tenantAdmins.unshift({
+    id: `ta-${Date.now()}`,
+    tenantId,
+    name: adminName,
+    email: adminEmail,
+    phone: body.contactNumber || '',
+    status: 'Invited',
+    createdAt: new Date().toISOString().split('T')[0],
+  });
+  db.invitations.unshift({
+    id: `inv-${Date.now()}`,
+    tenantId,
+    schoolName: newTenant.name,
+    email: adminEmail,
+    role: 'school_admin',
+    token: invitationToken,
+    expiresAt: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+    status: 'Pending',
+    createdAt: new Date().toISOString().split('T')[0],
+  });
+  db.users.push({
+    id: `u-admin-${Date.now()}`,
+    tenantId,
+    name: adminName,
+    email: adminEmail,
+    role: 'school_admin',
+    schoolId: tenantId,
+    phone: body.contactNumber || '',
+    status: 'active',
+  });
+  db.platformAuditLogs.unshift({
+    id: `pal-${Date.now()}`,
+    actorId: req.session!.userId,
+    actorName: 'Platform Super Admin',
+    action: 'REGISTER_TENANT',
+    targetTenantId: tenantId,
+    targetName: newTenant.name,
+    details: `Provisioned tenant ${tenantId} (${plan.code}) with admin invitation sent to ${adminEmail}.`,
+    timestamp: new Date().toLocaleString(),
+    ipAddress: req.ip || '10.0.0.1',
+  });
+
+  res.status(201).json({
+    tenant: newTenant,
+    initialCredentials: { email: adminEmail, temporaryPassword: tempPassword, invitationToken, loginUrl: `/s/${slug}` },
+  });
+});
+
+app.put('/api/platform/tenants/:tenantId', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const idx = db.tenants.findIndex(t => t.id === req.params.tenantId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Tenant not found' });
+    return;
+  }
+  const { id: _ignoreId, ...updates } = req.body;
+  db.tenants[idx] = { ...db.tenants[idx], ...updates };
+  res.json(db.tenants[idx]);
+});
+
+app.patch('/api/platform/tenants/:tenantId/status', requireAuth, requireSuperAdmin, (req: AuthedRequest, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.params.tenantId);
+  if (!tenant) {
+    res.status(404).json({ error: 'Tenant not found' });
+    return;
+  }
+  const allowed = ['Pending', 'Trial', 'Active', 'Suspended', 'Expired', 'Deactivated'];
+  if (!allowed.includes(req.body.status)) {
+    res.status(400).json({ error: 'Invalid status' });
+    return;
+  }
+  const prev = tenant.status;
+  tenant.status = req.body.status;
+  db.platformAuditLogs.unshift({
+    id: `pal-${Date.now()}`,
+    actorId: req.session!.userId,
+    actorName: 'Platform Super Admin',
+    action: 'UPDATE_TENANT_STATUS',
+    targetTenantId: tenant.id,
+    targetName: tenant.name,
+    details: `Status changed from ${prev} to ${tenant.status}.`,
+    timestamp: new Date().toLocaleString(),
+    ipAddress: req.ip || '10.0.0.1',
+  });
+  res.json(tenant);
+});
+
+app.post('/api/platform/tenants/:tenantId/invite-admin', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.params.tenantId);
+  if (!tenant) {
+    res.status(404).json({ error: 'Tenant not found' });
+    return;
+  }
+  const invitation = {
+    id: `inv-${Date.now()}`,
+    tenantId: tenant.id,
+    schoolName: tenant.name,
+    email: req.body.email || tenant.email,
+    role: req.body.role || 'school_admin',
+    token: `inv_${crypto.randomBytes(8).toString('hex')}`,
+    expiresAt: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+    status: 'Pending' as const,
+    createdAt: new Date().toISOString().split('T')[0],
+  };
+  db.invitations.unshift(invitation);
+  res.status(201).json(invitation);
+});
+
+app.post('/api/platform/tenants/:tenantId/reset-access', requireAuth, requireSuperAdmin, (req: AuthedRequest, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.params.tenantId);
+  if (!tenant) {
+    res.status(404).json({ error: 'Tenant not found' });
+    return;
+  }
+  const resetToken = `rst_${crypto.randomBytes(10).toString('hex')}`;
+  db.platformAuditLogs.unshift({
+    id: `pal-${Date.now()}`,
+    actorId: req.session!.userId,
+    actorName: 'Platform Super Admin',
+    action: 'RESET_ADMIN_ACCESS',
+    targetTenantId: tenant.id,
+    targetName: tenant.name,
+    details: 'Issued secure password reset invitation and rotated active admin sessions.',
+    timestamp: new Date().toLocaleString(),
+    ipAddress: req.ip || '10.0.0.1',
+  });
+  res.json({ success: true, resetToken, expiresAt: new Date(Date.now() + 86400000).toISOString() });
+});
+
+// ========================
+// SUBSCRIPTION APIs
+// ========================
+app.get('/api/platform/subscriptions/plans', requireAuth, requireSuperAdmin, (_req: Request, res: Response) => {
+  res.json(db.plans);
+});
+
+app.post('/api/platform/subscriptions/plans', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const plan = { id: `plan-${Date.now()}`, ...req.body, isActive: true };
+  db.plans.push(plan);
+  res.status(201).json(plan);
+});
+
+app.get('/api/platform/tenants/:tenantId/subscriptions', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  res.json(db.subscriptions.filter(s => s.tenantId === req.params.tenantId));
+});
+
+app.post('/api/platform/tenants/:tenantId/subscriptions', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const tenant = db.tenants.find(t => t.id === req.params.tenantId);
+  const plan = db.plans.find(p => p.id === req.body.planId || p.code === req.body.planCode);
+  if (!tenant || !plan) {
+    res.status(404).json({ error: 'Tenant or plan not found' });
+    return;
+  }
+  const discount = Number(req.body.discountPercent) || 0;
+  const billingCycle = req.body.billingCycle === 'Annual' ? 'Annual' : 'Monthly';
+  const baseAmount = billingCycle === 'Annual' ? plan.annualPrice : plan.monthlyPrice;
+  const netAmount = Math.round(baseAmount * (1 - discount / 100));
+  const sub = {
+    id: `sub-${Date.now()}`,
+    tenantId: tenant.id,
+    planId: plan.id,
+    planCode: plan.code,
+    billingCycle: billingCycle as 'Monthly' | 'Annual',
+    startDate: req.body.startDate || new Date().toISOString().split('T')[0],
+    expiryDate: req.body.expiryDate || '2027-12-31',
+    baseAmount,
+    discountPercent: discount,
+    netAmount,
+    status: 'Active' as const,
+    autoRenew: Boolean(req.body.autoRenew),
+  };
+  db.subscriptions.unshift(sub);
+  tenant.planId = plan.id;
+  tenant.planCode = plan.code;
+  tenant.enabledModules = [...plan.modules];
+  tenant.subscriptionExpiryDate = sub.expiryDate;
+  if (plan.studentLimit > 0) tenant.studentCapacity = plan.studentLimit;
+  res.status(201).json(sub);
+});
+
+app.patch('/api/platform/subscriptions/:subscriptionId', requireAuth, requireSuperAdmin, (req: Request, res: Response) => {
+  const sub = db.subscriptions.find(s => s.id === req.params.subscriptionId);
+  if (!sub) {
+    res.status(404).json({ error: 'Subscription not found' });
+    return;
+  }
+  Object.assign(sub, req.body);
+  res.json(sub);
+});
+
+// ========================
+// TENANT-ISOLATED SCHOOL ADMIN APIs
+// ========================
+app.get('/api/school/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const tenant = db.tenants.find(t => t.id === tenantId)!;
+  const schoolStudents = db.students.filter(s => s.tenantId === tenantId);
+  const schoolTeachers = db.teachers.filter(t => t.tenantId === tenantId);
+  const schoolAttendance = db.attendance.filter(a => a.tenantId === tenantId);
+  const presentCount = schoolAttendance.filter(a => a.status === 'Present' || a.status === 'Late').length;
+  res.json({
+    tenant: { id: tenant.id, name: tenant.name, schoolCode: tenant.schoolCode, planCode: tenant.planCode, status: tenant.status, studentCapacity: tenant.studentCapacity, enabledModules: tenant.enabledModules },
+    studentsCount: schoolStudents.length,
+    teachersCount: schoolTeachers.length,
+    classesCount: db.classes.filter(c => c.tenantId === tenantId).length,
+    attendanceRate: schoolAttendance.length ? Number(((presentCount / schoolAttendance.length) * 100).toFixed(1)) : 100,
+    pendingFeesTotal: db.fees.filter(f => f.tenantId === tenantId && f.status !== 'Paid').reduce((s, f) => s + (f.totalAmount - f.paidAmount), 0),
+  });
+});
+
+app.get('/api/school/students', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.students.filter(s => s.tenantId === tenantId));
+});
+
+app.post('/api/school/students', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const tenant = db.tenants.find(t => t.id === tenantId)!;
+  const currentCount = db.students.filter(s => s.tenantId === tenantId).length;
+  if (tenant.studentCapacity > 0 && currentCount >= tenant.studentCapacity) {
+    res.status(403).json({ error: `Student capacity limit (${tenant.studentCapacity}) reached for plan ${tenant.planCode}.` });
+    return;
+  }
+  // Explicitly strip any client-supplied tenantId and force session tenantId
+  const { tenantId: _ignored, ...safeBody } = req.body;
+  const newStudent = {
+    id: `s_${Date.now()}`,
+    ...safeBody,
+    tenantId,
+    admissionNo: safeBody.admissionNo || `${tenant.schoolCode}-${Math.floor(100 + Math.random() * 900)}`,
+    attendancePercentage: 100.0,
+    documents: [],
+  };
+  db.students.unshift(newStudent);
+  db.tenantAuditLogs.unshift({
+    id: `tal-${Date.now()}`,
+    tenantId,
+    userId: req.session!.userId,
+    userName: 'School Admin',
+    role: req.session!.role as any,
+    action: 'CREATE_STUDENT',
+    details: `Registered ${newStudent.name} (${newStudent.admissionNo}).`,
+    timestamp: new Date().toLocaleString(),
+    ipAddress: req.ip || '127.0.0.1',
+  });
+  res.status(201).json(newStudent);
+});
+
+app.get('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.teachers.filter(t => t.tenantId === tenantId));
+});
+
+app.get('/api/school/attendance', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.attendance.filter(a => a.tenantId === tenantId));
+});
+
+app.get('/api/school/fees', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.fees.filter(f => f.tenantId === tenantId));
 });
 
 // Vite middleware integration in dev mode
 if (process.env.NODE_ENV !== 'production') {
   const { createServer: createViteServer } = await import('vite');
   const vite = await createViteServer({
-    server: { middlewareMode: true }
+    server: { middlewareMode: true },
   });
   app.use(vite.middlewares);
 } else {
   app.use(express.static(path.join(__dirname, 'dist')));
-  app.get('*', (req, res) => {
+  app.get('*', (_req, res) => {
     res.sendFile(path.join(__dirname, 'dist', 'index.html'));
   });
 }
 
 const PORT = 3000;
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`IA academy School ERP Backend running on http://localhost:${PORT}`);
+  console.log(`IA academy Multi-Tenant SaaS Backend running on http://localhost:${PORT}`);
 });

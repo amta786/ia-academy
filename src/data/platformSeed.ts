@@ -1,0 +1,598 @@
+import type {
+  Tenant,
+  TenantAdmin,
+  TenantDomain,
+  TenantInvitation,
+  SubscriptionPlan,
+  TenantSubscription,
+  SubscriptionInvoice,
+  PlatformUser,
+  PlatformAuditLog,
+  TenantAuditLog,
+  Student,
+  Teacher,
+  ClassRoom,
+  TimetableEntry,
+  VideoMeeting,
+  AttendanceRecord,
+  Homework,
+  Examination,
+  ExamResult,
+  FeeInvoice,
+  NotificationItem,
+  User,
+  SchoolModuleKey,
+  PlatformPermissionKey,
+} from '../types';
+
+export const ALL_SCHOOL_MODULES: { key: SchoolModuleKey; label: string; group: string }[] = [
+  { key: 'students', label: 'Student Registration', group: 'Core Academics' },
+  { key: 'teachers', label: 'Teacher Management', group: 'Core Academics' },
+  { key: 'attendance', label: 'Attendance Monitoring', group: 'Core Academics' },
+  { key: 'examinations', label: 'Examinations & Results', group: 'Core Academics' },
+  { key: 'basic_reports', label: 'Basic Reports', group: 'Core Academics' },
+  { key: 'timetable', label: 'Smart Timetable', group: 'Operations' },
+  { key: 'homework', label: 'Homework & Assignments', group: 'Operations' },
+  { key: 'video_classes', label: 'Live Video Classes', group: 'Operations' },
+  { key: 'fees', label: 'Fee Management', group: 'Finance & Comms' },
+  { key: 'parent_portal', label: 'Parent Portal', group: 'Finance & Comms' },
+  { key: 'whatsapp_notifications', label: 'WhatsApp Notifications', group: 'Finance & Comms' },
+  { key: 'transport', label: 'Transport Management', group: 'Enterprise' },
+  { key: 'library', label: 'Library Management', group: 'Enterprise' },
+  { key: 'advanced_analytics', label: 'Advanced Analytics', group: 'Enterprise' },
+  { key: 'document_management', label: 'Document Management', group: 'Enterprise' },
+  { key: 'advanced_permissions', label: 'Advanced Permissions', group: 'Enterprise' },
+  { key: 'custom_integrations', label: 'Custom Integrations', group: 'Enterprise' },
+];
+
+export const ALL_PLATFORM_PERMISSIONS: { key: PlatformPermissionKey; label: string; description: string }[] = [
+  { key: 'manage_schools', label: 'Manage Schools', description: 'Register, edit, suspend, activate, and deactivate client schools' },
+  { key: 'manage_subscriptions', label: 'Manage Subscriptions', description: 'Configure plans, pricing, student limits, and tenant subscriptions' },
+  { key: 'view_billing', label: 'View Billing', description: 'Inspect invoices, payments, revenue analytics, and receipts' },
+  { key: 'manage_platform_users', label: 'Manage Platform Users', description: 'Invite, update, disable, and audit platform administrators' },
+  { key: 'view_platform_reports', label: 'View Platform Reports', description: 'Access cross-school aggregate growth and health reports' },
+  { key: 'configure_platform_settings', label: 'Configure Platform Settings', description: 'Manage global domains, security policies, and defaults' },
+];
+
+export const initialSubscriptionPlans: SubscriptionPlan[] = [
+  {
+    id: 'plan-basic',
+    code: 'BASIC',
+    name: 'Basic',
+    tagline: 'For small schools starting digital operations',
+    monthlyPrice: 99,
+    annualPrice: 990,
+    studentLimit: 100,
+    modules: ['students', 'teachers', 'attendance', 'examinations', 'basic_reports'],
+    prioritySupport: false,
+    isActive: true,
+  },
+  {
+    id: 'plan-standard',
+    code: 'STANDARD',
+    name: 'Standard',
+    tagline: 'For growing schools automating fees and parent comms',
+    monthlyPrice: 249,
+    annualPrice: 2490,
+    studentLimit: 500,
+    modules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications', 'timetable', 'homework',
+    ],
+    prioritySupport: false,
+    isActive: true,
+  },
+  {
+    id: 'plan-premium',
+    code: 'PREMIUM',
+    name: 'Premium',
+    tagline: 'For established institutions running full digital campuses',
+    monthlyPrice: 549,
+    annualPrice: 5490,
+    studentLimit: 2000,
+    modules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications', 'timetable', 'homework', 'video_classes',
+      'transport', 'library', 'advanced_analytics', 'document_management',
+    ],
+    prioritySupport: true,
+    isActive: true,
+  },
+  {
+    id: 'plan-enterprise',
+    code: 'ENTERPRISE',
+    name: 'Enterprise',
+    tagline: 'For multi-branch school groups and education trusts',
+    monthlyPrice: 1299,
+    annualPrice: 12990,
+    studentLimit: -1, // custom/unlimited
+    modules: ALL_SCHOOL_MODULES.map(m => m.key),
+    prioritySupport: true,
+    isActive: true,
+  },
+];
+
+export const initialTenants: Tenant[] = [
+  {
+    id: 'TEN-2026-0001',
+    schoolCode: 'IAA-001',
+    slug: 'ia-academy',
+    name: 'IA academy',
+    registrationNumber: 'REG-KA-2018-0412',
+    schoolType: 'International',
+    schoolBoard: 'IB',
+    address: '104 Knowledge Park Boulevard',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    country: 'India',
+    pinCode: '560103',
+    email: 'admin@iaacademy.edu',
+    contactNumber: '+91 80 4123 9000',
+    principalName: 'Marcus Sterling',
+    website: 'https://iaacademy.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 2500,
+    planId: 'plan-enterprise',
+    planCode: 'ENTERPRISE',
+    subscriptionStartDate: '2026-01-01',
+    subscriptionExpiryDate: '2027-12-31',
+    status: 'Active',
+    enabledModules: ALL_SCHOOL_MODULES.map(m => m.key),
+    dashboardUrl: '/s/ia-academy',
+    createdAt: '2025-11-12',
+    totalTeachersCount: 47,
+    totalAdminsCount: 2,
+  },
+  {
+    id: 'TEN-2026-0002',
+    schoolCode: 'GVS-002',
+    slug: 'green-valley-school',
+    name: 'Green Valley International School',
+    registrationNumber: 'REG-MH-2020-1189',
+    schoolType: 'International',
+    schoolBoard: 'CBSE',
+    address: '28 Hillside Avenue, Baner',
+    city: 'Pune',
+    state: 'Maharashtra',
+    country: 'India',
+    pinCode: '411045',
+    email: 'office@greenvalleyschool.edu',
+    contactNumber: '+91 20 6612 4500',
+    principalName: 'Dr. Kavita Nair',
+    website: 'https://greenvalleyschool.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 1500,
+    planId: 'plan-premium',
+    planCode: 'PREMIUM',
+    subscriptionStartDate: '2026-03-01',
+    subscriptionExpiryDate: '2027-02-28',
+    status: 'Active',
+    enabledModules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications', 'timetable', 'homework', 'video_classes',
+      'transport', 'library', 'advanced_analytics', 'document_management',
+    ],
+    dashboardUrl: '/s/green-valley-school',
+    createdAt: '2026-02-18',
+    totalTeachersCount: 38,
+    totalAdminsCount: 2,
+  },
+  {
+    id: 'TEN-2026-0003',
+    schoolCode: 'SPA-003',
+    slug: 'sunrise-public-academy',
+    name: 'Sunrise Public Academy',
+    registrationNumber: 'REG-TN-2022-0731',
+    schoolType: 'Private',
+    schoolBoard: 'ICSE',
+    address: '14 Anna Salai Extension',
+    city: 'Chennai',
+    state: 'Tamil Nadu',
+    country: 'India',
+    pinCode: '600032',
+    email: 'admin@sunrisepublic.edu',
+    contactNumber: '+91 44 2819 3300',
+    principalName: 'Suresh Menon',
+    website: 'https://sunrisepublic.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 500,
+    planId: 'plan-standard',
+    planCode: 'STANDARD',
+    subscriptionStartDate: '2026-12-01',
+    subscriptionExpiryDate: '2027-01-10',
+    status: 'Trial',
+    enabledModules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications', 'timetable', 'homework',
+    ],
+    dashboardUrl: '/s/sunrise-public-academy',
+    createdAt: '2026-11-28',
+    totalTeachersCount: 22,
+    totalAdminsCount: 1,
+  },
+  {
+    id: 'TEN-2026-0004',
+    schoolCode: 'OSC-004',
+    slug: 'oakridge-science-college',
+    name: 'Oakridge Science College',
+    registrationNumber: 'REG-TS-2019-2094',
+    schoolType: 'Trust / Foundation',
+    schoolBoard: 'Cambridge',
+    address: '77 Jubilee Hills Road',
+    city: 'Hyderabad',
+    state: 'Telangana',
+    country: 'India',
+    pinCode: '500033',
+    email: 'director@oakridgescience.edu',
+    contactNumber: '+91 40 2355 8100',
+    principalName: 'Prof. Daniel Brooks',
+    website: 'https://oakridgescience.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 1200,
+    planId: 'plan-premium',
+    planCode: 'PREMIUM',
+    subscriptionStartDate: '2025-11-01',
+    subscriptionExpiryDate: '2026-11-01',
+    status: 'Suspended',
+    enabledModules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications', 'timetable', 'homework', 'video_classes',
+      'transport', 'library', 'advanced_analytics', 'document_management',
+    ],
+    dashboardUrl: '/s/oakridge-science-college',
+    createdAt: '2025-10-15',
+    totalTeachersCount: 31,
+    totalAdminsCount: 1,
+  },
+  {
+    id: 'TEN-2026-0005',
+    schoolCode: 'HPS-005',
+    slug: 'heritage-prep-school',
+    name: 'Heritage Prep School',
+    registrationNumber: 'REG-KL-2024-0318',
+    schoolType: 'Public',
+    schoolBoard: 'State Board',
+    address: '5 Marine Drive Lane',
+    city: 'Kochi',
+    state: 'Kerala',
+    country: 'India',
+    pinCode: '682031',
+    email: 'info@heritageprep.edu',
+    contactNumber: '+91 484 236 7711',
+    principalName: 'Meera Thomas',
+    website: 'https://heritageprep.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 100,
+    planId: 'plan-basic',
+    planCode: 'BASIC',
+    subscriptionStartDate: '2026-04-01',
+    subscriptionExpiryDate: '2026-12-30',
+    status: 'Active',
+    enabledModules: ['students', 'teachers', 'attendance', 'examinations', 'basic_reports'],
+    dashboardUrl: '/s/heritage-prep-school',
+    createdAt: '2026-03-22',
+    totalTeachersCount: 11,
+    totalAdminsCount: 1,
+  },
+  {
+    id: 'TEN-2026-0006',
+    schoolCode: 'NHA-006',
+    slug: 'northstar-high-academy',
+    name: 'Northstar High Academy',
+    registrationNumber: 'REG-DL-2021-9821',
+    schoolType: 'Private',
+    schoolBoard: 'CBSE',
+    address: '89 Vasant Kunj Sector B',
+    city: 'New Delhi',
+    state: 'Delhi',
+    country: 'India',
+    pinCode: '110070',
+    email: 'office@northstarhigh.edu',
+    contactNumber: '+91 11 4089 1200',
+    principalName: 'Anil Kulkarni',
+    website: 'https://northstarhigh.edu',
+    academicYear: '2026-2027',
+    studentCapacity: 500,
+    planId: 'plan-standard',
+    planCode: 'STANDARD',
+    subscriptionStartDate: '2025-12-01',
+    subscriptionExpiryDate: '2026-12-01',
+    status: 'Expired',
+    enabledModules: [
+      'students', 'teachers', 'attendance', 'examinations', 'basic_reports',
+      'fees', 'parent_portal', 'whatsapp_notifications',
+    ],
+    dashboardUrl: '/s/northstar-high-academy',
+    createdAt: '2025-11-28',
+    totalTeachersCount: 19,
+    totalAdminsCount: 1,
+  },
+];
+
+export const initialTenantDomains: TenantDomain[] = [
+  { id: 'dom-1', tenantId: 'TEN-2026-0001', domain: 'iaacademy.platform.edu', isPrimary: true, verified: true, sslStatus: 'Active' },
+  { id: 'dom-2', tenantId: 'TEN-2026-0002', domain: 'greenvalley.platform.edu', isPrimary: true, verified: true, sslStatus: 'Active' },
+  { id: 'dom-3', tenantId: 'TEN-2026-0003', domain: 'sunrise.platform.edu', isPrimary: true, verified: true, sslStatus: 'Active' },
+  { id: 'dom-4', tenantId: 'TEN-2026-0004', domain: 'oakridge.platform.edu', isPrimary: true, verified: true, sslStatus: 'Active' },
+  { id: 'dom-5', tenantId: 'TEN-2026-0005', domain: 'heritageprep.platform.edu', isPrimary: true, verified: false, sslStatus: 'Pending' },
+];
+
+export const initialTenantAdmins: TenantAdmin[] = [
+  { id: 'ta-1', tenantId: 'TEN-2026-0001', name: 'Eleanor Vance', email: 'admin@iaacademy.edu', phone: '+91 98450 11223', status: 'Active', lastLoginAt: '2026-12-21 09:14', createdAt: '2025-11-12' },
+  { id: 'ta-2', tenantId: 'TEN-2026-0002', name: 'Rohan Deshmukh', email: 'rohan.admin@greenvalleyschool.edu', phone: '+91 98220 44556', status: 'Active', lastLoginAt: '2026-12-21 08:40', createdAt: '2026-02-18' },
+  { id: 'ta-3', tenantId: 'TEN-2026-0003', name: 'Priya Subramanian', email: 'priya@sunrisepublic.edu', phone: '+91 98400 77889', status: 'Invited', createdAt: '2026-11-28' },
+  { id: 'ta-4', tenantId: 'TEN-2026-0004', name: 'Farhan Siddiqui', email: 'farhan@oakridgescience.edu', phone: '+91 98490 22334', status: 'Disabled', lastLoginAt: '2026-11-05 17:12', createdAt: '2025-10-15' },
+  { id: 'ta-5', tenantId: 'TEN-2026-0005', name: 'Lakshmi Pillai', email: 'lakshmi@heritageprep.edu', phone: '+91 98470 55661', status: 'Active', lastLoginAt: '2026-12-20 14:22', createdAt: '2026-03-22' },
+  { id: 'ta-6', tenantId: 'TEN-2026-0006', name: 'Vikram Malhotra', email: 'vikram@northstarhigh.edu', phone: '+91 98110 99001', status: 'Active', lastLoginAt: '2026-11-29 11:08', createdAt: '2025-11-28' },
+];
+
+export const initialTenantInvitations: TenantInvitation[] = [
+  {
+    id: 'inv-1',
+    tenantId: 'TEN-2026-0003',
+    schoolName: 'Sunrise Public Academy',
+    email: 'priya@sunrisepublic.edu',
+    role: 'school_admin',
+    token: 'inv_spa_9c4e72a18f0b',
+    expiresAt: '2026-12-28',
+    status: 'Pending',
+    createdAt: '2026-12-19',
+  },
+];
+
+export const initialTenantSubscriptions: TenantSubscription[] = [
+  { id: 'sub-1', tenantId: 'TEN-2026-0001', planId: 'plan-enterprise', planCode: 'ENTERPRISE', billingCycle: 'Annual', startDate: '2026-01-01', expiryDate: '2027-12-31', baseAmount: 12990, discountPercent: 10, netAmount: 11691, status: 'Active', autoRenew: true },
+  { id: 'sub-2', tenantId: 'TEN-2026-0002', planId: 'plan-premium', planCode: 'PREMIUM', billingCycle: 'Monthly', startDate: '2026-03-01', expiryDate: '2027-02-28', baseAmount: 549, discountPercent: 0, netAmount: 549, status: 'Active', autoRenew: true },
+  { id: 'sub-3', tenantId: 'TEN-2026-0003', planId: 'plan-standard', planCode: 'STANDARD', billingCycle: 'Monthly', startDate: '2026-12-01', expiryDate: '2027-01-10', baseAmount: 249, discountPercent: 100, netAmount: 0, status: 'Trial', autoRenew: false },
+  { id: 'sub-4', tenantId: 'TEN-2026-0004', planId: 'plan-premium', planCode: 'PREMIUM', billingCycle: 'Monthly', startDate: '2025-11-01', expiryDate: '2026-11-01', baseAmount: 549, discountPercent: 0, netAmount: 549, status: 'Expired', autoRenew: false },
+  { id: 'sub-5', tenantId: 'TEN-2026-0005', planId: 'plan-basic', planCode: 'BASIC', billingCycle: 'Monthly', startDate: '2026-04-01', expiryDate: '2026-12-30', baseAmount: 99, discountPercent: 0, netAmount: 99, status: 'Active', autoRenew: true },
+  { id: 'sub-6', tenantId: 'TEN-2026-0006', planId: 'plan-standard', planCode: 'STANDARD', billingCycle: 'Monthly', startDate: '2025-12-01', expiryDate: '2026-12-01', baseAmount: 249, discountPercent: 0, netAmount: 249, status: 'Expired', autoRenew: false },
+];
+
+export const initialSubscriptionInvoices: SubscriptionInvoice[] = [
+  { id: 'sinv-1', invoiceNo: 'SUB-2026-101', tenantId: 'TEN-2026-0001', tenantName: 'IA academy', subscriptionId: 'sub-1', planCode: 'ENTERPRISE', billingPeriod: 'FY 2026–2027', amount: 12990, discountAmount: 1299, totalDue: 11691, paidAmount: 11691, dueDate: '2026-01-15', paidAt: '2026-01-09', paymentMethod: 'Wire Transfer', transactionRef: 'WT-88412031', status: 'Paid' },
+  { id: 'sinv-2', invoiceNo: 'SUB-2026-102', tenantId: 'TEN-2026-0002', tenantName: 'Green Valley International School', subscriptionId: 'sub-2', planCode: 'PREMIUM', billingPeriod: 'Dec 2026', amount: 549, discountAmount: 0, totalDue: 549, paidAmount: 549, dueDate: '2026-12-05', paidAt: '2026-12-03', paymentMethod: 'Card', transactionRef: 'CH-55910283', status: 'Paid' },
+  { id: 'sinv-3', invoiceNo: 'SUB-2026-103', tenantId: 'TEN-2026-0004', tenantName: 'Oakridge Science College', subscriptionId: 'sub-4', planCode: 'PREMIUM', billingPeriod: 'Nov 2026', amount: 549, discountAmount: 0, totalDue: 549, paidAmount: 0, dueDate: '2026-11-05', status: 'Overdue' },
+  { id: 'sinv-4', invoiceNo: 'SUB-2026-104', tenantId: 'TEN-2026-0005', tenantName: 'Heritage Prep School', subscriptionId: 'sub-5', planCode: 'BASIC', billingPeriod: 'Dec 2026', amount: 99, discountAmount: 0, totalDue: 99, paidAmount: 0, dueDate: '2026-12-28', status: 'Pending' },
+  { id: 'sinv-5', invoiceNo: 'SUB-2026-105', tenantId: 'TEN-2026-0006', tenantName: 'Northstar High Academy', subscriptionId: 'sub-6', planCode: 'STANDARD', billingPeriod: 'Dec 2026', amount: 249, discountAmount: 0, totalDue: 249, paidAmount: 0, dueDate: '2026-12-05', status: 'Overdue' },
+];
+
+export const initialPlatformUsers: PlatformUser[] = [
+  {
+    id: 'pu-1',
+    name: 'Dr. Arthur Pendelton',
+    email: 'superadmin@iaacademy.edu',
+    roleName: 'Primary Super Admin',
+    permissions: ALL_PLATFORM_PERMISSIONS.map(p => p.key),
+    status: 'Active',
+    lastLoginAt: '2026-12-21 10:02',
+    createdAt: '2025-09-01',
+  },
+  {
+    id: 'pu-2',
+    name: 'Nadia Rahman',
+    email: 'ops@iaacademy.edu',
+    roleName: 'Platform Operations',
+    permissions: ['manage_schools', 'manage_subscriptions', 'view_platform_reports'],
+    status: 'Active',
+    lastLoginAt: '2026-12-21 07:48',
+    createdAt: '2026-01-14',
+  },
+  {
+    id: 'pu-3',
+    name: 'Trevor Hayes',
+    email: 'billing@iaacademy.edu',
+    roleName: 'Billing Admin',
+    permissions: ['view_billing', 'manage_subscriptions', 'view_platform_reports'],
+    status: 'Active',
+    lastLoginAt: '2026-12-20 16:30',
+    createdAt: '2026-03-08',
+  },
+  {
+    id: 'pu-4',
+    name: 'Sonia Patel',
+    email: 'audit@iaacademy.edu',
+    roleName: 'Support Auditor',
+    permissions: ['view_platform_reports'],
+    status: 'Disabled',
+    lastLoginAt: '2026-10-11 09:15',
+    createdAt: '2026-05-20',
+  },
+];
+
+export const initialPlatformAuditLogs: PlatformAuditLog[] = [
+  { id: 'pal-1', actorId: 'pu-1', actorName: 'Dr. Arthur Pendelton', action: 'SUSPEND_TENANT', targetTenantId: 'TEN-2026-0004', targetName: 'Oakridge Science College', details: 'Suspended due to overdue November subscription invoice SUB-2026-103.', timestamp: '2026-12-18 14:22', ipAddress: '10.24.18.4' },
+  { id: 'pal-2', actorId: 'pu-2', actorName: 'Nadia Rahman', action: 'INVITE_TENANT_ADMIN', targetTenantId: 'TEN-2026-0003', targetName: 'Sunrise Public Academy', details: 'Sent school admin invitation to priya@sunrisepublic.edu (expires 2026-12-28).', timestamp: '2026-12-19 09:10', ipAddress: '10.24.18.9' },
+  { id: 'pal-3', actorId: 'pu-3', actorName: 'Trevor Hayes', action: 'RECORD_PAYMENT', targetTenantId: 'TEN-2026-0002', targetName: 'Green Valley International School', details: 'Recorded $549 payment for invoice SUB-2026-102 (Card CH-55910283).', timestamp: '2026-12-03 11:45', ipAddress: '10.24.18.12' },
+  { id: 'pal-4', actorId: 'pu-1', actorName: 'Dr. Arthur Pendelton', action: 'REGISTER_TENANT', targetTenantId: 'TEN-2026-0003', targetName: 'Sunrise Public Academy', details: 'Provisioned tenant schema context and Trial subscription (Standard plan).', timestamp: '2026-11-28 16:04', ipAddress: '10.24.18.4' },
+];
+
+export const initialTenantAuditLogs: TenantAuditLog[] = [
+  { id: 'tal-1', tenantId: 'TEN-2026-0001', userId: 'u2', userName: 'Eleanor Vance', role: 'school_admin', action: 'CREATE_STUDENT', details: 'Enrolled Emma Watson (ADM-2026-001) in Grade 10-A.', timestamp: '2026-12-18 08:30', ipAddress: '192.168.10.21' },
+  { id: 'tal-2', tenantId: 'TEN-2026-0002', userId: 'u2-gvs', userName: 'Rohan Deshmukh', role: 'school_admin', action: 'MARK_ATTENDANCE', details: 'Published morning attendance for Grade 8-A (96.2% present).', timestamp: '2026-12-21 08:55', ipAddress: '192.168.42.8' },
+];
+
+// Multi-tenant school-scoped users
+export const initialUsers: User[] = [
+  { id: 'u1', name: 'Dr. Arthur Pendelton', email: 'superadmin@iaacademy.edu', role: 'super_admin', schoolId: 'PLATFORM', phone: '+91 98450 00001', status: 'active' },
+  { id: 'u2', tenantId: 'TEN-2026-0001', name: 'Eleanor Vance', email: 'admin@iaacademy.edu', role: 'school_admin', schoolId: 'TEN-2026-0001', phone: '+91 98450 11223', status: 'active' },
+  { id: 'u3', tenantId: 'TEN-2026-0001', name: 'Marcus Sterling', email: 'principal@iaacademy.edu', role: 'principal', schoolId: 'TEN-2026-0001', phone: '+91 98450 11224', status: 'active' },
+  { id: 'u4', tenantId: 'TEN-2026-0001', name: 'Prof. Robert Frost', email: 'teacher@iaacademy.edu', role: 'teacher', schoolId: 'TEN-2026-0001', phone: '+91 98450 11225', status: 'active' },
+  { id: 'u5', tenantId: 'TEN-2026-0001', name: 'Emma Watson', email: 'student@iaacademy.edu', role: 'student', schoolId: 'TEN-2026-0001', phone: '+91 98450 11226', status: 'active' },
+  { id: 'u6', tenantId: 'TEN-2026-0001', name: 'David Watson', email: 'parent@iaacademy.edu', role: 'parent', schoolId: 'TEN-2026-0001', phone: '+91 98450 11227', status: 'active' },
+  { id: 'u7', tenantId: 'TEN-2026-0001', name: 'Sarah Jenkins', email: 'accountant@iaacademy.edu', role: 'accountant', schoolId: 'TEN-2026-0001', phone: '+91 98450 11228', status: 'active' },
+  { id: 'u8', tenantId: 'TEN-2026-0001', name: 'Claire Redfield', email: 'reception@iaacademy.edu', role: 'reception', schoolId: 'TEN-2026-0001', phone: '+91 98450 11229', status: 'active' },
+  // Tenant 2 admin & staff
+  { id: 'u2-gvs', tenantId: 'TEN-2026-0002', name: 'Rohan Deshmukh', email: 'rohan.admin@greenvalleyschool.edu', role: 'school_admin', schoolId: 'TEN-2026-0002', phone: '+91 98220 44556', status: 'active' },
+  { id: 'u3-gvs', tenantId: 'TEN-2026-0002', name: 'Dr. Kavita Nair', email: 'principal@greenvalleyschool.edu', role: 'principal', schoolId: 'TEN-2026-0002', phone: '+91 98220 44557', status: 'active' },
+  { id: 'u4-gvs', tenantId: 'TEN-2026-0002', name: 'Ananya Joshi', email: 'ananya.j@greenvalleyschool.edu', role: 'teacher', schoolId: 'TEN-2026-0002', phone: '+91 98220 44558', status: 'active' },
+  // Tenant 3 & 5 admins
+  { id: 'u2-spa', tenantId: 'TEN-2026-0003', name: 'Priya Subramanian', email: 'priya@sunrisepublic.edu', role: 'school_admin', schoolId: 'TEN-2026-0003', phone: '+91 98400 77889', status: 'active' },
+  { id: 'u2-hps', tenantId: 'TEN-2026-0005', name: 'Lakshmi Pillai', email: 'lakshmi@heritageprep.edu', role: 'school_admin', schoolId: 'TEN-2026-0005', phone: '+91 98470 55661', status: 'active' },
+];
+
+export const initialStudents: Student[] = [
+  // IA academy (TEN-2026-0001)
+  { id: 's1', tenantId: 'TEN-2026-0001', admissionNo: 'ADM-2026-001', name: 'Emma Watson', gender: 'Female', dob: '2010-05-14', classId: 'c1', className: 'Grade 10', section: 'A', rollNo: 12, parentId: 'u6', parentName: 'David Watson', parentPhone: '+91 98450 11227', address: '742 Evergreen Terrace, Bengaluru', emergencyContact: '+91 98450 99999', admissionDate: '2022-04-01', documents: [{ id: 'd1', name: 'Birth Certificate.pdf', type: 'PDF', url: '#' }, { id: 'd2', name: 'Previous Report Card.pdf', type: 'PDF', url: '#' }], attendancePercentage: 94.5 },
+  { id: 's2', tenantId: 'TEN-2026-0001', admissionNo: 'ADM-2026-002', name: 'Liam Smith', gender: 'Male', dob: '2010-08-22', classId: 'c1', className: 'Grade 10', section: 'A', rollNo: 15, parentId: 'u6', parentName: 'John Smith', parentPhone: '+91 98450 44112', address: '123 Maple Street, Bengaluru', emergencyContact: '+91 98450 44334', admissionDate: '2022-04-01', documents: [{ id: 'd3', name: 'Transfer Certificate.pdf', type: 'PDF', url: '#' }], attendancePercentage: 88.0 },
+  { id: 's3', tenantId: 'TEN-2026-0001', admissionNo: 'ADM-2026-003', name: 'Sophia Chen', gender: 'Female', dob: '2011-01-19', classId: 'c2', className: 'Grade 9', section: 'B', rollNo: 4, parentId: 'u6', parentName: 'Mei Chen', parentPhone: '+91 98450 35566', address: '456 Oak Avenue, Bengaluru', emergencyContact: '+91 98450 37788', admissionDate: '2023-04-01', documents: [{ id: 'd4', name: 'ID Proof.pdf', type: 'PDF', url: '#' }], attendancePercentage: 96.2 },
+  // Green Valley (TEN-2026-0002)
+  { id: 's-gvs-1', tenantId: 'TEN-2026-0002', admissionNo: 'GVS-2026-101', name: 'Aarav Kulkarni', gender: 'Male', dob: '2012-03-11', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', rollNo: 1, parentId: 'p-gvs-1', parentName: 'Sanjay Kulkarni', parentPhone: '+91 98220 11882', address: '19 Baner Road, Pune', emergencyContact: '+91 98220 11883', admissionDate: '2023-06-01', documents: [], attendancePercentage: 97.4 },
+  { id: 's-gvs-2', tenantId: 'TEN-2026-0002', admissionNo: 'GVS-2026-102', name: 'Diya Deshpande', gender: 'Female', dob: '2012-07-04', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', rollNo: 7, parentId: 'p-gvs-2', parentName: 'Nikhil Deshpande', parentPhone: '+91 98220 22994', address: '84 Aundh Annex, Pune', emergencyContact: '+91 98220 22995', admissionDate: '2023-06-01', documents: [], attendancePercentage: 92.1 },
+  // Sunrise Public Academy (TEN-2026-0003)
+  { id: 's-spa-1', tenantId: 'TEN-2026-0003', admissionNo: 'SPA-2026-011', name: 'Karthik Raj', gender: 'Male', dob: '2011-09-23', classId: 'c-spa-1', className: 'Grade 9', section: 'A', rollNo: 3, parentId: 'p-spa-1', parentName: 'Ramesh Raj', parentPhone: '+91 98400 12345', address: '42 Velachery Main, Chennai', emergencyContact: '+91 98400 12346', admissionDate: '2026-11-30', documents: [], attendancePercentage: 98.0 },
+  // Heritage Prep (TEN-2026-0005)
+  { id: 's-hps-1', tenantId: 'TEN-2026-0005', admissionNo: 'HPS-2026-004', name: 'Neha Mathew', gender: 'Female', dob: '2013-02-15', classId: 'c-hps-1', className: 'Grade 7', section: 'A', rollNo: 9, parentId: 'p-hps-1', parentName: 'George Mathew', parentPhone: '+91 98470 77812', address: '17 Panampilly Nagar, Kochi', emergencyContact: '+91 98470 77813', admissionDate: '2026-04-02', documents: [], attendancePercentage: 95.3 },
+];
+
+export const initialTeachers: Teacher[] = [
+  { id: 't1', tenantId: 'TEN-2026-0001', employeeId: 'IAA-TCH-101', name: 'Prof. Robert Frost', email: 'teacher@iaacademy.edu', phone: '+91 98450 11225', qualification: 'M.Sc. Mathematics, Ph.D. Physics', experienceYears: 12, subjects: ['Advanced Mathematics', 'Physics'], assignedClasses: ['Grade 10-A', 'Grade 10-B', 'Grade 9-A'], status: 'Active' },
+  { id: 't2', tenantId: 'TEN-2026-0001', employeeId: 'IAA-TCH-102', name: 'Dr. Elizabeth Warren', email: 'elizabeth.warren@iaacademy.edu', phone: '+91 98450 18877', qualification: 'M.A. English Literature', experienceYears: 8, subjects: ['English Literature', 'Creative Writing'], assignedClasses: ['Grade 10-A', 'Grade 9-B'], status: 'Active' },
+  { id: 't-gvs-1', tenantId: 'TEN-2026-0002', employeeId: 'GVS-TCH-201', name: 'Ananya Joshi', email: 'ananya.j@greenvalleyschool.edu', phone: '+91 98220 44558', qualification: 'M.Sc. Chemistry, B.Ed.', experienceYears: 9, subjects: ['Chemistry', 'General Science'], assignedClasses: ['Grade 8-A', 'Grade 9-A'], status: 'Active' },
+  { id: 't-spa-1', tenantId: 'TEN-2026-0003', employeeId: 'SPA-TCH-301', name: 'Vijay Kumar', email: 'vijay.k@sunrisepublic.edu', phone: '+91 98400 99812', qualification: 'M.A. History, B.Ed.', experienceYears: 6, subjects: ['Social Studies', 'Civics'], assignedClasses: ['Grade 9-A'], status: 'Active' },
+  { id: 't-hps-1', tenantId: 'TEN-2026-0005', employeeId: 'HPS-TCH-401', name: 'Divya Menon', email: 'divya.m@heritageprep.edu', phone: '+91 98470 33110', qualification: 'M.Sc. Biology, B.Ed.', experienceYears: 7, subjects: ['Biology', 'EVS'], assignedClasses: ['Grade 7-A'], status: 'Active' },
+];
+
+export const initialClasses: ClassRoom[] = [
+  { id: 'c1', tenantId: 'TEN-2026-0001', name: 'Grade 10', section: 'A', academicYear: '2026-2027', classTeacherId: 't1', classTeacherName: 'Prof. Robert Frost', roomNumber: 'Room 302', capacity: 35, studentCount: 30 },
+  { id: 'c2', tenantId: 'TEN-2026-0001', name: 'Grade 9', section: 'B', academicYear: '2026-2027', classTeacherId: 't2', classTeacherName: 'Dr. Elizabeth Warren', roomNumber: 'Room 204', capacity: 35, studentCount: 28 },
+  { id: 'c-gvs-1', tenantId: 'TEN-2026-0002', name: 'Grade 8', section: 'A', academicYear: '2026-2027', classTeacherId: 't-gvs-1', classTeacherName: 'Ananya Joshi', roomNumber: 'Wing B-104', capacity: 40, studentCount: 34 },
+  { id: 'c-spa-1', tenantId: 'TEN-2026-0003', name: 'Grade 9', section: 'A', academicYear: '2026-2027', classTeacherId: 't-spa-1', classTeacherName: 'Vijay Kumar', roomNumber: 'Hall 12', capacity: 32, studentCount: 26 },
+  { id: 'c-hps-1', tenantId: 'TEN-2026-0005', name: 'Grade 7', section: 'A', academicYear: '2026-2027', classTeacherId: 't-hps-1', classTeacherName: 'Divya Menon', roomNumber: 'Block A-3', capacity: 25, studentCount: 19 },
+];
+
+export const initialTimetables: TimetableEntry[] = [
+  { id: 'tt1', tenantId: 'TEN-2026-0001', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 1, startTime: '08:30 AM', endTime: '09:20 AM', subject: 'Advanced Mathematics', teacherId: 't1', teacherName: 'Prof. Robert Frost', roomNumber: 'Room 302' },
+  { id: 'tt2', tenantId: 'TEN-2026-0001', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 2, startTime: '09:25 AM', endTime: '10:15 AM', subject: 'English Literature', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', roomNumber: 'Room 302' },
+  { id: 'tt3', tenantId: 'TEN-2026-0001', classId: 'c1', className: 'Grade 10', section: 'A', dayOfWeek: 'Monday', periodNumber: 3, startTime: '10:30 AM', endTime: '11:20 AM', subject: 'Physics', teacherId: 't1', teacherName: 'Prof. Robert Frost', roomNumber: 'Lab 2' },
+  { id: 'tt-gvs-1', tenantId: 'TEN-2026-0002', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', dayOfWeek: 'Monday', periodNumber: 1, startTime: '08:45 AM', endTime: '09:30 AM', subject: 'Chemistry', teacherId: 't-gvs-1', teacherName: 'Ananya Joshi', roomNumber: 'Wing B-104' },
+];
+
+export const initialVideoMeetings: VideoMeeting[] = [
+  { id: 'vm1', tenantId: 'TEN-2026-0001', title: 'Advanced Calculus & Functions Live Class', subject: 'Advanced Mathematics', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't1', teacherName: 'Prof. Robert Frost', scheduledStartTime: '2026-12-21T09:00:00Z', durationMinutes: 45, meetingLink: 'https://meet.iaacademy.edu/math-10a-live', status: 'live', participantsCount: 28, recordingUrl: '#' },
+  { id: 'vm2', tenantId: 'TEN-2026-0001', title: 'Shakespearean Drama & Poetry Analysis', subject: 'English Literature', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't2', teacherName: 'Dr. Elizabeth Warren', scheduledStartTime: '2026-12-21T11:00:00Z', durationMinutes: 50, meetingLink: 'https://meet.iaacademy.edu/eng-10a-live', status: 'scheduled', participantsCount: 0 },
+  { id: 'vm-gvs-1', tenantId: 'TEN-2026-0002', title: 'Organic Compounds Lab Walkthrough', subject: 'Chemistry', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', teacherId: 't-gvs-1', teacherName: 'Ananya Joshi', scheduledStartTime: '2026-12-21T10:00:00Z', durationMinutes: 40, meetingLink: 'https://meet.greenvalleyschool.edu/chem-8a', status: 'live', participantsCount: 31 },
+];
+
+export const initialAttendance: AttendanceRecord[] = [
+  { id: 'att1', tenantId: 'TEN-2026-0001', studentId: 's1', studentName: 'Emma Watson', classId: 'c1', className: 'Grade 10', section: 'A', date: '2026-12-21', status: 'Present', recordedBy: 'Prof. Robert Frost', method: 'Video Session' },
+  { id: 'att2', tenantId: 'TEN-2026-0001', studentId: 's2', studentName: 'Liam Smith', classId: 'c1', className: 'Grade 10', section: 'A', date: '2026-12-21', status: 'Late', recordedBy: 'Prof. Robert Frost', method: 'QR Code', remarks: 'Arrived 10 mins late' },
+  { id: 'att-gvs-1', tenantId: 'TEN-2026-0002', studentId: 's-gvs-1', studentName: 'Aarav Kulkarni', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', date: '2026-12-21', status: 'Present', recordedBy: 'Ananya Joshi', method: 'Manual' },
+];
+
+export const initialHomework: Homework[] = [
+  { id: 'hw1', tenantId: 'TEN-2026-0001', title: 'Trigonometric Identities Problem Set #4', description: 'Solve problems 1 through 15 on page 214 of the textbook. Show all intermediate steps clearly.', subject: 'Advanced Mathematics', classId: 'c1', className: 'Grade 10', section: 'A', teacherId: 't1', teacherName: 'Prof. Robert Frost', assignedDate: '2026-12-19', dueDate: '2026-12-24', attachments: [{ name: 'Trig_Problems_2026.pdf', url: '#' }], submissionsCount: 24, totalStudents: 30 },
+  { id: 'hw-gvs-1', tenantId: 'TEN-2026-0002', title: 'Periodic Table Trend Worksheet', description: 'Compare electronegativity and atomic radius across Period 2 and Period 3 elements.', subject: 'Chemistry', classId: 'c-gvs-1', className: 'Grade 8', section: 'A', teacherId: 't-gvs-1', teacherName: 'Ananya Joshi', assignedDate: '2026-12-20', dueDate: '2026-12-26', attachments: [], submissionsCount: 19, totalStudents: 34 },
+];
+
+export const initialExaminations: Examination[] = [
+  { id: 'ex1', tenantId: 'TEN-2026-0001', title: 'First Semester Mid-Term Examination', term: 'Mid Term', classId: 'c1', className: 'Grade 10', startDate: '2026-12-25', endDate: '2027-01-05', status: 'Upcoming' },
+  { id: 'ex-gvs-1', tenantId: 'TEN-2026-0002', title: 'Winter Unit Assessment', term: 'Unit Test 2', classId: 'c-gvs-1', className: 'Grade 8', startDate: '2027-01-12', endDate: '2027-01-18', status: 'Upcoming' },
+];
+
+export const initialExamResults: ExamResult[] = [
+  {
+    id: 'er1',
+    tenantId: 'TEN-2026-0001',
+    examId: 'ex0',
+    examTitle: 'Unit Test 1',
+    studentId: 's1',
+    studentName: 'Emma Watson',
+    className: 'Grade 10-A',
+    subjects: [
+      { subject: 'Advanced Mathematics', maxMarks: 100, obtainedMarks: 94, grade: 'A+' },
+      { subject: 'Physics', maxMarks: 100, obtainedMarks: 89, grade: 'A' },
+      { subject: 'English Literature', maxMarks: 100, obtainedMarks: 96, grade: 'A+' },
+    ],
+    totalMax: 300,
+    totalObtained: 279,
+    percentage: 93.0,
+    finalGrade: 'A+',
+    remarks: 'Outstanding academic performance!',
+  },
+];
+
+export const initialFees: FeeInvoice[] = [
+  {
+    id: 'fee1',
+    tenantId: 'TEN-2026-0001',
+    invoiceNo: 'INV-2026-001',
+    studentId: 's1',
+    studentName: 'Emma Watson',
+    className: 'Grade 10-A',
+    term: 'Second Semester Tuition Fee',
+    dueDate: '2026-12-31',
+    totalAmount: 1250.0,
+    paidAmount: 1250.0,
+    status: 'Paid',
+    items: [
+      { description: 'Tuition Fee', amount: 1000.0 },
+      { description: 'Laboratory Fee', amount: 150.0 },
+      { description: 'Library & Digital Portal', amount: 100.0 },
+    ],
+    paymentDate: '2026-12-05',
+    transactionRef: 'TXN-9849203948',
+  },
+  {
+    id: 'fee2',
+    tenantId: 'TEN-2026-0001',
+    invoiceNo: 'INV-2026-002',
+    studentId: 's2',
+    studentName: 'Liam Smith',
+    className: 'Grade 10-A',
+    term: 'Second Semester Tuition Fee',
+    dueDate: '2026-12-31',
+    totalAmount: 1250.0,
+    paidAmount: 0.0,
+    status: 'Pending',
+    items: [
+      { description: 'Tuition Fee', amount: 1000.0 },
+      { description: 'Laboratory Fee', amount: 150.0 },
+      { description: 'Library & Digital Portal', amount: 100.0 },
+    ],
+  },
+  {
+    id: 'fee-gvs-1',
+    tenantId: 'TEN-2026-0002',
+    invoiceNo: 'GVS-INV-2026-08',
+    studentId: 's-gvs-1',
+    studentName: 'Aarav Kulkarni',
+    className: 'Grade 8-A',
+    term: 'Term 2 Tuition & Lab',
+    dueDate: '2026-12-28',
+    totalAmount: 980.0,
+    paidAmount: 980.0,
+    status: 'Paid',
+    items: [
+      { description: 'Tuition Fee', amount: 800.0 },
+      { description: 'Science Lab', amount: 180.0 },
+    ],
+    paymentDate: '2026-12-10',
+    transactionRef: 'TXN-GVS-77412',
+  },
+];
+
+export const initialNotifications: NotificationItem[] = [
+  { id: 'notif1', tenantId: 'TEN-2026-0001', title: 'Live Video Class Reminder', message: 'Advanced Calculus & Functions is starting now. Join via IA academy Live Portal.', recipientType: 'Class', recipientId: 'c1', recipientName: 'Grade 10-A', channel: 'WhatsApp', status: 'Delivered', sentAt: '2026-12-21 08:50 AM', category: 'VideoClass' },
+  { id: 'notif2', tenantId: 'TEN-2026-0001', title: 'Fee Payment Overdue Notice', message: 'Dear Parent, second semester fee invoice INV-2026-002 is pending for Liam Smith.', recipientType: 'Parent', recipientId: 'u6', recipientName: 'David Watson', channel: 'SMS', status: 'Sent', sentAt: '2026-12-21 08:00 AM', category: 'Fee' },
+  { id: 'notif-gvs-1', tenantId: 'TEN-2026-0002', title: 'Chemistry Lab Prep', message: 'Please review safety guidelines before joining Grade 8-A lab session.', recipientType: 'Class', recipientId: 'c-gvs-1', recipientName: 'Grade 8-A', channel: 'Push', status: 'Delivered', sentAt: '2026-12-21 09:20 AM', category: 'VideoClass' },
+];
+
+// Aggregate student counts per school so platform dashboard shows realistic multi-school scale
+export const TENANT_REPORTED_STUDENT_COUNTS: Record<string, number> = {
+  'TEN-2026-0001': 1842,
+  'TEN-2026-0002': 1126,
+  'TEN-2026-0003': 384,
+  'TEN-2026-0004': 890,
+  'TEN-2026-0005': 86,
+  'TEN-2026-0006': 412,
+};
+
+export const PLATFORM_GROWTH_SERIES = [
+  { month: 'Jul', schools: 2, students: 2410, revenue: 1620 },
+  { month: 'Aug', schools: 3, students: 2980, revenue: 1890 },
+  { month: 'Sep', schools: 3, students: 3420, revenue: 2140 },
+  { month: 'Oct', schools: 4, students: 3910, revenue: 2480 },
+  { month: 'Nov', schools: 5, students: 4390, revenue: 2690 },
+  { month: 'Dec', schools: 6, students: 4740, revenue: 2740 },
+];
