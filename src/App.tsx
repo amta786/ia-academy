@@ -440,40 +440,32 @@ export default function App() {
     const authed = await ensureBackendAuth(currentUser.email);
     if (!authed) return;
     void fetchPlatformTenants().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+      if (res.ok && Array.isArray(res.data)) {
         setStore(prev => {
-          const existingById = new Map(prev.tenants.map(t => [t.id, t]));
-          const merged = res.data!.map(remote => ({
-            ...(existingById.get(remote.id) ?? prev.tenants[0]),
-            ...remote,
+          const remoteMap = new Map(res.data!.map(t => [t.id, t]));
+          const merged = prev.tenants.map(t => ({
+            ...t,
+            ...(remoteMap.get(t.id) ?? {}),
           }));
-          const remoteIds = new Set(merged.map(t => t.id));
-          return { ...prev, tenants: [...merged, ...prev.tenants.filter(t => !remoteIds.has(t.id))] };
+          const remoteIds = new Set(remoteMap.keys());
+          const newOnes = res.data!.filter(t => !prev.tenants.some(existing => existing.id === t.id));
+          return { ...prev, tenants: [...newOnes, ...merged] };
         });
       }
     });
     void fetchPlatformPlans().then(res => {
       if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(p => p.id));
-          return { ...prev, plans: [...res.data!, ...prev.plans.filter(p => !ids.has(p.id))] };
-        });
+        setStore(prev => ({ ...prev, plans: res.data! }));
       }
     });
     void fetchPlatformSubscriptions().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(s => s.id));
-          return { ...prev, subscriptions: [...res.data!, ...prev.subscriptions.filter(s => !ids.has(s.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, subscriptions: res.data! }));
       }
     });
     void fetchPlatformInvoices().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(i => i.id));
-          return { ...prev, invoices: [...res.data!, ...prev.invoices.filter(i => !ids.has(i.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, invoices: res.data! }));
       }
     });
   };
@@ -485,67 +477,43 @@ export default function App() {
     setActiveTenantHeader(tenantId);
 
     void fetchSchoolStudents().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(s => s.id));
-          return { ...prev, students: [...res.data!, ...prev.students.filter(s => !ids.has(s.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, students: res.data! }));
       }
     });
     void fetchSchoolAttendance().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(a => a.id));
-          return { ...prev, attendance: [...res.data!, ...prev.attendance.filter(a => !ids.has(a.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, attendance: res.data! }));
       }
     });
     void fetchSchoolSyllabus().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(s => s.id));
-          return { ...prev, syllabus: [...res.data!, ...prev.syllabus.filter(s => !ids.has(s.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, syllabus: res.data! }));
       }
     });
     void fetchSchoolHomework().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(h => h.id));
-          return { ...prev, homework: [...res.data!, ...prev.homework.filter(h => !ids.has(h.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, homework: res.data! }));
       }
     });
     void fetchSchoolExamResults().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(r => r.id));
-          return { ...prev, examResults: [...res.data!, ...prev.examResults.filter(r => !ids.has(r.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, examResults: res.data! }));
       }
     });
     void fetchSchoolVideoMeetings().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(m => m.id));
-          return { ...prev, videoMeetings: [...res.data!, ...prev.videoMeetings.filter(m => !ids.has(m.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, videoMeetings: res.data! }));
       }
     });
     void fetchSchoolFees().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(f => f.id));
-          return { ...prev, fees: [...res.data!, ...prev.fees.filter(f => !ids.has(f.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, fees: res.data! }));
       }
     });
     void fetchSchoolNotifications().then(res => {
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setStore(prev => {
-          const ids = new Set(res.data!.map(n => n.id));
-          return { ...prev, notifications: [...res.data!, ...prev.notifications.filter(n => !ids.has(n.id))] };
-        });
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, notifications: res.data! }));
       }
     });
   };
