@@ -31,7 +31,7 @@ interface VideoClassroomModalProps {
   currentUserEmail: string;
   currentUserName: string;
   students: Student[];
-  onEndMeeting: (meetingId: string) => void;
+  onEndMeeting: (meetingId: string, presentStudentIds: string[]) => void;
   onCloseOnly: () => void;
 }
 
@@ -111,7 +111,7 @@ export const VideoClassroomModal: React.FC<VideoClassroomModalProps> = ({
 
   const [tiles, setTiles] = useState<ParticipantTileData[]>([]);
   const [remoteAudioTracks, setRemoteAudioTracks] = useState<Array<{ sid: string; track: Track }>>([]);
-
+  const [presentStudentIds, setPresentStudentIds] = useState<string[]>(() => students.map(s => s.id));
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState<
     Array<{ id: string; sender: string; text: string; time: string }>
@@ -188,7 +188,17 @@ export const VideoClassroomModal: React.FC<VideoClassroomModalProps> = ({
 
     setTiles(nextTiles);
     setRemoteAudioTracks(audioList);
-  }, [currentUserName]);
+    const liveNames = new Set(nextTiles.map(t => t.name.trim().toLowerCase()));
+    setPresentStudentIds(prev => {
+      const merged = new Set(prev);
+      students.forEach(s => {
+        if (liveNames.has(s.name.trim().toLowerCase())) {
+          merged.add(s.id);
+        }
+      });
+      return Array.from(merged);
+    });
+  }, [currentUserName, students]);
 
   useEffect(() => {
     let cancelled = false;
@@ -450,7 +460,13 @@ export const VideoClassroomModal: React.FC<VideoClassroomModalProps> = ({
       roomRef.current = null;
     }
     stopLocalFallbackTracks();
-    onEndMeeting(meeting.id);
+    onEndMeeting(meeting.id, presentStudentIds);
+  };
+
+  const toggleStudentPresence = (studentId: string) => {
+    setPresentStudentIds(prev =>
+      prev.includes(studentId) ? prev.filter(id => id !== studentId) : [...prev, studentId]
+    );
   };
 
   return (
@@ -631,22 +647,32 @@ export const VideoClassroomModal: React.FC<VideoClassroomModalProps> = ({
 
         <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 flex flex-col gap-4 overflow-hidden">
           <div className="overflow-y-auto max-h-52">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white mb-2">
-              <Users className="w-4 h-4 text-indigo-400" />
-              <span>Roster ({students.length})</span>
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-white mb-2">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-indigo-400" />
+                <span>Roster ({presentStudentIds.length}/{students.length})</span>
+              </div>
+              <span className="text-[10px] font-normal text-slate-400">Tap to toggle</span>
             </div>
             {students.length === 0 ? (
               <p className="text-xs text-slate-500">No enrolled students in this workspace yet.</p>
             ) : (
-              students.map(st => (
-                <div
-                  key={st.id}
-                  className="flex items-center justify-between text-xs py-2 border-b border-slate-800 last:border-b-0"
-                >
-                  <span className="text-slate-200 truncate">{st.name}</span>
-                  <span className="text-emerald-400 shrink-0">Present</span>
-                </div>
-              ))
+              students.map(st => {
+                const isPresent = presentStudentIds.includes(st.id);
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => toggleStudentPresence(st.id)}
+                    className="w-full flex items-center justify-between text-xs py-2 border-b border-slate-800 last:border-b-0 hover:bg-slate-800/40 px-1 rounded text-left"
+                  >
+                    <span className="text-slate-200 truncate">{st.name}</span>
+                    <span className={`shrink-0 font-medium ${isPresent ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {isPresent ? 'Present' : 'Absent'}
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
 

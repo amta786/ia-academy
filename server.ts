@@ -668,6 +668,57 @@ app.get('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response)
   res.json(db.teachers.filter(t => t.tenantId === tenantId));
 });
 
+app.post('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const tenant = db.tenants.find(t => t.id === tenantId);
+  const { tenantId: _ignored, ...safeBody } = req.body || {};
+  const name = typeof safeBody.name === 'string' ? safeBody.name.trim() : '';
+  const email = typeof safeBody.email === 'string' ? safeBody.email.trim() : '';
+  if (!name || !email) {
+    res.status(400).json({ error: 'Teacher name and email are required.' });
+    return;
+  }
+  const subjects = Array.isArray(safeBody.subjects)
+    ? safeBody.subjects.map((s: unknown) => String(s).trim()).filter(Boolean)
+    : typeof safeBody.subjects === 'string'
+    ? safeBody.subjects.split(',').map((s: string) => s.trim()).filter(Boolean)
+    : [];
+  const assignedClasses = Array.isArray(safeBody.assignedClasses)
+    ? safeBody.assignedClasses.map((c: unknown) => String(c).trim()).filter(Boolean)
+    : typeof safeBody.assignedClasses === 'string'
+    ? safeBody.assignedClasses.split(',').map((c: string) => c.trim()).filter(Boolean)
+    : [];
+  const newTeacher = {
+    id: `t_${Date.now()}`,
+    tenantId,
+    employeeId:
+      (typeof safeBody.employeeId === 'string' && safeBody.employeeId.trim()) ||
+      `${tenant?.schoolCode || 'TCH'}-T${Math.floor(100 + Math.random() * 900)}`,
+    name,
+    email,
+    phone: typeof safeBody.phone === 'string' ? safeBody.phone.trim() : '',
+    qualification: typeof safeBody.qualification === 'string' ? safeBody.qualification.trim() : '',
+    experienceYears: Number.isFinite(Number(safeBody.experienceYears)) ? Number(safeBody.experienceYears) : 1,
+    subjects,
+    assignedClasses,
+    status: (['Active', 'On Leave', 'Substitute'].includes(safeBody.status) ? safeBody.status : 'Active') as 'Active' | 'On Leave' | 'Substitute',
+  };
+  db.teachers.unshift(newTeacher);
+  db.tenantAuditLogs.unshift({
+    id: `tal-${Date.now()}`,
+    tenantId,
+    userId: req.session!.userId,
+    userName: 'School Admin',
+    role: req.session!.role as any,
+    action: 'CREATE_TEACHER',
+    details: `Added teacher ${newTeacher.name} (${newTeacher.employeeId}).`,
+    timestamp: new Date().toLocaleString(),
+    ipAddress: req.ip || '127.0.0.1',
+  });
+  res.status(201).json(newTeacher);
+});
+
 app.get('/api/school/attendance', requireAuth, (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
@@ -886,6 +937,272 @@ app.post('/api/school/notifications', requireAuth, (req: AuthedRequest, res: Res
   const created = { id: body.id || `notif_${Date.now()}`, ...body, tenantId };
   db.notifications.unshift(created);
   res.status(201).json(created);
+});
+
+async function sendEmailIfConfigured(recipients: string[], subject: string, body: string): Promise<'Live' | 'Queued' | 'Failed'> {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const from = (process.env.EMAIL_FROM || '').trim();
+  const validEmails = recipients.map(e => e.trim()).filter(e => e.includes('@'));
+  if (!apiKey || !from || validEmails.length === 0) return 'Queued';
+  try {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: validEmails,
+        subject,
+        text: body,
+      }),
+    });
+    return resp.ok ? 'Live' : 'Failed';
+  } catch {
+    return 'Failed';
+  }
+}
+
+async function sendWhatsAppIfConfigured(phones: string[], text: string): Promise<'Live' | 'Queued' | 'Failed'> {
+  const token = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const validPhones = phones.map(p => p.replace(/[^0-9]/g, '')).filter(p => p.length >= 8);
+  if (!token || !phoneNumberId || validPhones.length === 0) return 'Queued';
+  try {
+    let anyOk = false;
+    for (const to of validPhones.slice(0, 50)) {
+      const resp = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to,
+          type: 'text',
+          text: { body: text },
+        }),
+      });
+      if (resp.ok) anyOk = true;
+    }
+    return anyOk ? 'Live' : 'Failed';
+  } catch {
+    return 'Failed';
+  }
+}
+
+app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const body = req.body || {};
+  const eventType = String(body.eventType || 'manual');
+  const rawChannels: string[] = Array.isArray(body.channels) && body.channels.length > 0
+    ? body.channels
+    : ['WhatsApp'];
+  const channels = rawChannels.filter(c => c === 'Email' || c === 'WhatsApp' || c === 'SMS' || c === 'Push') as Array<'Email' | 'WhatsApp' | 'SMS' | 'Push'>;
+  if (channels.length === 0) {
+    res.status(400).json({ error: 'Select at least one delivery channel.' });
+    return;
+  }
+
+  const tenantStudents = db.students.filter(s => s.tenantId === tenantId);
+  const tenantTeachers = db.teachers.filter(t => t.tenantId === tenantId);
+  const meeting = body.meetingId
+    ? db.videoMeetings.find(m => m.id === body.meetingId && m.tenantId === tenantId)
+    : undefined;
+  const className = (body.className || meeting?.className || '').trim();
+  const section = (body.section || meeting?.section || '').trim();
+  const matchedClassStudents = className
+    ? tenantStudents.filter(s => s.className === className && (!section || s.section === section))
+    : tenantStudents;
+  const classStudents = matchedClassStudents.length > 0 ? matchedClassStudents : tenantStudents;
+  const teacher = (body.teacherId
+    ? tenantTeachers.find(t => t.id === body.teacherId)
+    : meeting?.teacherId
+    ? tenantTeachers.find(t => t.id === meeting.teacherId)
+    : undefined) || tenantTeachers[0];
+
+  const presentIds = new Set<string>(Array.isArray(body.presentStudentIds) ? body.presentStudentIds : []);
+  const presentStudents = classStudents.filter(s => presentIds.has(s.id));
+  const absentStudents = classStudents.filter(s => !presentIds.has(s.id));
+
+  type DispatchCohort = {
+    recipientType: 'All' | 'Class' | 'Student' | 'Teacher' | 'Parent' | 'Participants' | 'Absent';
+    title: string;
+    message: string;
+    category: 'Absence' | 'VideoClass' | 'General';
+    emails: string[];
+    phones: string[];
+    count: number;
+    recipientName?: string;
+  };
+
+  const cohorts: DispatchCohort[] = [];
+  const label = meeting ? `${meeting.title} (${meeting.className}-${meeting.section})` : className ? `${className}${section ? `-${section}` : ''}` : 'All Classes';
+
+  if (eventType === 'class_scheduled') {
+    cohorts.push({
+      recipientType: 'Class',
+      title: body.title || `Class Scheduled: ${label}`,
+      message: body.message || `Live class ${label} has been scheduled${meeting?.teacherName ? ` with ${meeting.teacherName}` : ''}. Please join on time.`,
+      category: 'VideoClass',
+      emails: classStudents.map(s => (s as any).parentEmail || '').filter(Boolean),
+      phones: classStudents.map(s => s.parentPhone).filter(Boolean),
+      count: classStudents.length,
+      recipientName: className || 'Class Students',
+    });
+    if (teacher) {
+      cohorts.push({
+        recipientType: 'Teacher',
+        title: `Teaching Schedule: ${label}`,
+        message: `You are assigned to teach ${label}${meeting?.scheduledStartTime ? ` at ${meeting.scheduledStartTime.replace('T', ' ')}` : ''}.`,
+        category: 'VideoClass',
+        emails: [teacher.email].filter(Boolean),
+        phones: [teacher.phone].filter(Boolean),
+        count: 1,
+        recipientName: teacher.name,
+      });
+    }
+  } else if (eventType === 'class_started') {
+    cohorts.push({
+      recipientType: 'Class',
+      title: body.title || `Class Started: ${label}`,
+      message: body.message || `${label} is now live${meeting?.teacherName ? ` with ${meeting.teacherName}` : ''}. Join immediately from the classroom link.`,
+      category: 'VideoClass',
+      emails: classStudents.map(s => (s as any).parentEmail || '').filter(Boolean),
+      phones: classStudents.map(s => s.parentPhone).filter(Boolean),
+      count: classStudents.length,
+      recipientName: className || 'Class Students',
+    });
+    if (teacher) {
+      cohorts.push({
+        recipientType: 'Teacher',
+        title: `Session Live: ${label}`,
+        message: `Your live classroom ${label} has started and ${classStudents.length} student(s) have been notified.`,
+        category: 'VideoClass',
+        emails: [teacher.email].filter(Boolean),
+        phones: [teacher.phone].filter(Boolean),
+        count: 1,
+        recipientName: teacher.name,
+      });
+    }
+  } else if (eventType === 'class_ended') {
+    if (presentStudents.length > 0) {
+      cohorts.push({
+        recipientType: 'Participants',
+        title: `Class Completed: ${label}`,
+        message: `Thank you for attending ${label}. Attendance has been marked Present for ${presentStudents.length} participating student(s).`,
+        category: 'VideoClass',
+        emails: presentStudents.map(s => (s as any).parentEmail || '').filter(Boolean),
+        phones: presentStudents.map(s => s.parentPhone).filter(Boolean),
+        count: presentStudents.length,
+        recipientName: presentStudents.map(s => s.name).slice(0, 3).join(', '),
+      });
+    }
+    if (absentStudents.length > 0) {
+      cohorts.push({
+        recipientType: 'Absent',
+        title: `Missed Class Alert: ${label}`,
+        message: `${absentStudents.length} student(s) did not join ${label} and were marked Absent. Please review the recording and follow up with the teacher.`,
+        category: 'Absence',
+        emails: absentStudents.map(s => (s as any).parentEmail || '').filter(Boolean),
+        phones: absentStudents.map(s => s.parentPhone).filter(Boolean),
+        count: absentStudents.length,
+        recipientName: absentStudents.map(s => s.name).slice(0, 3).join(', '),
+      });
+    }
+    if (teacher) {
+      cohorts.push({
+        recipientType: 'Teacher',
+        title: `Class Summary: ${label}`,
+        message: `Session ended. Present: ${presentStudents.length}, Absent: ${absentStudents.length}. Participant alerts have been recorded.`,
+        category: 'VideoClass',
+        emails: [teacher.email].filter(Boolean),
+        phones: [teacher.phone].filter(Boolean),
+        count: 1,
+        recipientName: teacher.name,
+      });
+    }
+  } else {
+    const basis = (body.recipientBasis || 'All') as DispatchCohort['recipientType'];
+    let targetStudents = classStudents;
+    let targetTeachers = tenantTeachers;
+    if (basis === 'Participants') {
+      targetStudents = presentStudents.length > 0 ? presentStudents : classStudents;
+      targetTeachers = [];
+    } else if (basis === 'Absent') {
+      targetStudents = absentStudents;
+      targetTeachers = [];
+    } else if (basis === 'Teacher') {
+      targetStudents = [];
+    } else if (basis === 'Parent' || basis === 'Class') {
+      targetTeachers = [];
+    }
+    const emails = [
+      ...targetStudents.map(s => (s as any).parentEmail || ''),
+      ...targetTeachers.map(t => t.email),
+    ].filter(Boolean);
+    const phones = [
+      ...targetStudents.map(s => s.parentPhone),
+      ...targetTeachers.map(t => t.phone),
+    ].filter(Boolean);
+    cohorts.push({
+      recipientType: basis,
+      title: String(body.title || 'School Announcement').trim(),
+      message: String(body.message || '').trim(),
+      category: basis === 'Absent' ? 'Absence' : 'General',
+      emails,
+      phones,
+      count: targetStudents.length + targetTeachers.length,
+      recipientName: basis === 'Teacher' ? 'Teachers' : basis === 'Participants' ? 'Joined Participants' : basis === 'Absent' ? 'Absent Students' : label,
+    });
+  }
+
+  const createdItems: any[] = [];
+  let liveCount = 0;
+  let queuedCount = 0;
+
+  for (const cohort of cohorts) {
+    for (const channel of channels) {
+      let deliveryMode: 'Live' | 'Queued' | 'Failed' = 'Queued';
+      if (channel === 'Email') {
+        deliveryMode = await sendEmailIfConfigured(cohort.emails, cohort.title, cohort.message);
+      } else if (channel === 'WhatsApp') {
+        deliveryMode = await sendWhatsAppIfConfigured(cohort.phones, `${cohort.title}\n\n${cohort.message}`);
+      }
+      if (deliveryMode === 'Live') liveCount += 1;
+      else queuedCount += 1;
+      const item = {
+        id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        tenantId,
+        title: cohort.title,
+        message: cohort.message,
+        recipientType: cohort.recipientType,
+        recipientName: cohort.recipientName,
+        recipientCount: cohort.count,
+        deliveryMode: (deliveryMode === 'Live' ? 'Live' : 'Queued') as 'Live' | 'Queued',
+        channel,
+        status: (deliveryMode === 'Live' ? 'Delivered' : deliveryMode === 'Failed' ? 'Failed' : 'Pending') as 'Delivered' | 'Failed' | 'Pending',
+        sentAt: new Date().toLocaleString(),
+        category: cohort.category,
+      };
+      db.notifications.unshift(item);
+      createdItems.push(item);
+    }
+  }
+
+  res.status(201).json({
+    notifications: createdItems,
+    summary: {
+      totalDispatched: createdItems.length,
+      liveDelivered: liveCount,
+      queuedPreview: queuedCount,
+      emailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
+      whatsappConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
+    },
+  });
 });
 
 // Healthcheck for Render & container orchestrators

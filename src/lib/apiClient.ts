@@ -9,6 +9,7 @@ import type {
   Student,
   SubscriptionInvoice,
   SubscriptionPlan,
+  Teacher,
   Tenant,
   TenantStatus,
   TenantSubscription,
@@ -631,5 +632,49 @@ export async function sendSchoolNotification(
   return apiFetch<NotificationItem>('/api/school/notifications', {
     method: 'POST',
     body: JSON.stringify(notification),
+  });
+}
+
+export async function fetchSchoolTeachers(): Promise<ApiResult<Teacher[]>> {
+  return apiFetch<Teacher[]>('/api/school/teachers');
+}
+
+export async function createSchoolTeacher(teacher: Partial<Teacher>): Promise<ApiResult<Teacher>> {
+  return apiFetch<Teacher>('/api/school/teachers', {
+    method: 'POST',
+    body: JSON.stringify(teacher),
+  });
+}
+
+export interface DispatchNotificationsPayload {
+  eventType: 'class_scheduled' | 'class_started' | 'class_ended' | 'manual';
+  channels: Array<'Email' | 'WhatsApp' | 'SMS' | 'Push'>;
+  recipientBasis?: NotificationItem['recipientType'];
+  meetingId?: string;
+  className?: string;
+  section?: string;
+  title?: string;
+  message?: string;
+  teacherId?: string;
+  presentStudentIds?: string[];
+}
+
+export interface DispatchNotificationsResponse {
+  notifications: NotificationItem[];
+  summary: {
+    totalDispatched: number;
+    liveDelivered: number;
+    queuedPreview: number;
+    emailConfigured: boolean;
+    whatsappConfigured: boolean;
+  };
+}
+
+export async function dispatchSchoolNotifications(
+  payload: DispatchNotificationsPayload
+): Promise<ApiResult<DispatchNotificationsResponse>> {
+  return apiFetch<DispatchNotificationsResponse>('/api/school/notifications/dispatch', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }

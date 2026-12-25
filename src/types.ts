@@ -219,6 +219,7 @@ export interface Student {
   parentId: string;
   parentName: string;
   parentPhone: string;
+  parentEmail?: string;
   address: string;
   emergencyContact: string;
   admissionDate: string;
@@ -389,9 +390,11 @@ export interface NotificationItem {
   tenantId: string;
   title: string;
   message: string;
-  recipientType: 'All' | 'Class' | 'Student' | 'Teacher' | 'Parent';
+  recipientType: 'All' | 'Class' | 'Student' | 'Teacher' | 'Parent' | 'Participants' | 'Absent';
   recipientId?: string;
   recipientName?: string;
+  recipientCount?: number;
+  deliveryMode?: 'Live' | 'Queued';
   channel: 'WhatsApp' | 'SMS' | 'Email' | 'Push' | 'In-App';
   status: 'Sent' | 'Delivered' | 'Failed' | 'Pending';
   sentAt: string;

@@ -87,6 +87,8 @@ import {
   createSchoolHomework,
   createSchoolStudent,
   createSchoolSyllabus,
+  createSchoolTeacher,
+  dispatchSchoolNotifications,
   endSchoolVideoMeeting,
   ensureBackendAuth,
   ensureBackendAuthWithError,
@@ -101,6 +103,7 @@ import {
   fetchSchoolNotifications,
   fetchSchoolStudents,
   fetchSchoolSyllabus,
+  fetchSchoolTeachers,
   fetchSchoolVideoMeetings,
   markPlatformInvoicePaid,
   markSchoolAttendance,
@@ -108,7 +111,6 @@ import {
   registerPlatformTenant,
   saveSchoolExamResult,
   scheduleSchoolVideoMeeting,
-  sendSchoolNotification,
   setActiveTenantHeader,
   startSchoolVideoMeeting,
   updatePlatformPlan,
@@ -244,6 +246,7 @@ export default function App() {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [openRegisterSchool, setOpenRegisterSchool] = useState(false);
   const [showAddStudent, setShowAddStudent] = useState(false);
+  const [showAddTeacher, setShowAddTeacher] = useState(false);
   const [showScheduleVideo, setShowScheduleVideo] = useState(false);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
@@ -252,6 +255,7 @@ export default function App() {
   const [showMarksModal, setShowMarksModal] = useState(false);
   const [activeVideoRoom, setActiveVideoRoom] = useState<VideoMeeting | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [newStudentForm, setNewStudentForm] = useState({
     name: '',
@@ -262,8 +266,20 @@ export default function App() {
     rollNo: 18,
     parentName: '',
     parentPhone: '',
+    parentEmail: '',
     address: '',
     emergencyContact: '',
+  });
+
+  const [newTeacherForm, setNewTeacherForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    qualification: 'M.Sc, B.Ed',
+    experienceYears: 5,
+    subjects: 'Mathematics, Physics',
+    assignedClasses: 'Grade 10-A',
+    status: 'Active' as Teacher['status'],
   });
 
   const [newVideoForm, setNewVideoForm] = useState({
@@ -271,15 +287,20 @@ export default function App() {
     subject: 'Advanced Mathematics',
     className: 'Grade 10',
     section: 'A',
+    teacherId: '',
     scheduledStartTime: '2026-12-22T10:00:00',
     durationMinutes: 45,
+    notifyEmail: true,
+    notifyWhatsApp: true,
   });
 
   const [newNotifForm, setNewNotifForm] = useState({
     title: '',
     message: '',
     recipientType: 'All' as NotificationItem['recipientType'],
-    channel: 'WhatsApp' as NotificationItem['channel'],
+    channelMode: 'Both' as 'WhatsApp' | 'Email' | 'Both' | 'SMS',
+    className: '',
+    meetingId: '',
   });
 
   const [newAttendanceForm, setNewAttendanceForm] = useState({
@@ -479,6 +500,11 @@ export default function App() {
     void fetchSchoolStudents().then(res => {
       if (res.ok && Array.isArray(res.data)) {
         setStore(prev => ({ ...prev, students: res.data! }));
+      }
+    });
+    void fetchSchoolTeachers().then(res => {
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({ ...prev, teachers: res.data! }));
       }
     });
     void fetchSchoolAttendance().then(res => {
@@ -1053,6 +1079,7 @@ export default function App() {
       parentId: 'u6',
       parentName: newStudentForm.parentName,
       parentPhone: newStudentForm.parentPhone,
+      parentEmail: newStudentForm.parentEmail.trim() || undefined,
       address: newStudentForm.address,
       emergencyContact: newStudentForm.emergencyContact,
       admissionDate: new Date().toISOString().split('T')[0],
@@ -1078,13 +1105,82 @@ export default function App() {
       ],
     }));
     persistOrReport(() => createSchoolStudent(student));
-    setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', address: '', emergencyContact: '' }));
+    setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', parentEmail: '', address: '', emergencyContact: '' }));
     setShowAddStudent(false);
+  };
+
+  const handleCreateTeacher = (e: React.FormEvent) => {
+    e.preventDefault();
+    const subjects = newTeacherForm.subjects
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const assignedClasses = newTeacherForm.assignedClasses
+      .split(',')
+      .map(c => c.trim())
+      .filter(Boolean);
+    const teacher: Teacher = {
+      id: `t_${Date.now()}`,
+      tenantId: activeTenant.id,
+      employeeId: `${activeTenant.schoolCode}-T${Math.floor(100 + Math.random() * 900)}`,
+      name: newTeacherForm.name.trim(),
+      email: newTeacherForm.email.trim(),
+      phone: newTeacherForm.phone.trim(),
+      qualification: newTeacherForm.qualification.trim(),
+      experienceYears: Number(newTeacherForm.experienceYears) || 1,
+      subjects: subjects.length > 0 ? subjects : ['General'],
+      assignedClasses,
+      status: newTeacherForm.status,
+    };
+    setStore(prev => ({
+      ...prev,
+      teachers: [teacher, ...prev.teachers],
+      tenantAuditLogs: [
+        {
+          id: `tal-${Date.now()}`,
+          tenantId: activeTenant.id,
+          userId: currentUser.id,
+          userName: currentUser.name,
+          role: currentUser.role,
+          action: 'CREATE_TEACHER',
+          details: `Added teacher ${teacher.name} (${teacher.employeeId}).`,
+          timestamp: new Date().toLocaleString(),
+          ipAddress: '192.168.10.21',
+        },
+        ...prev.tenantAuditLogs,
+      ],
+    }));
+    persistOrReport(() => createSchoolTeacher(teacher));
+    setNewTeacherForm({
+      name: '',
+      email: '',
+      phone: '',
+      qualification: 'M.Sc, B.Ed',
+      experienceYears: 5,
+      subjects: 'Mathematics, Physics',
+      assignedClasses: 'Grade 10-A',
+      status: 'Active',
+    });
+    setShowAddTeacher(false);
+    setStatusNotice(`Teacher ${teacher.name} added to ${activeTenant.name}.`);
+  };
+
+  const handleDispatchSummary = (res: { notifications: NotificationItem[]; summary: { totalDispatched: number; liveDelivered: number; queuedPreview: number; emailConfigured: boolean; whatsappConfigured: boolean } }) => {
+    setStore(prev => ({
+      ...prev,
+      notifications: [...res.notifications, ...prev.notifications],
+    }));
+    if (res.summary.liveDelivered > 0) {
+      setStatusNotice(`Sent ${res.summary.liveDelivered} live notification(s)${res.summary.queuedPreview > 0 ? ` (${res.summary.queuedPreview} queued awaiting provider keys)` : ''}.`);
+    } else {
+      setStatusNotice(`Recorded ${res.summary.totalDispatched} notification(s) as Pending preview. Configure RESEND_API_KEY / EMAIL_FROM or WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID on the server for live delivery.`);
+    }
   };
 
   const handleScheduleVideo = (e: React.FormEvent) => {
     e.preventDefault();
     const meetingId = `vm_${Date.now()}`;
+    const assignedTeacher = scopedTeachers.find(t => t.id === newVideoForm.teacherId) ?? scopedTeachers[0];
     const meeting: VideoMeeting = {
       id: meetingId,
       tenantId: activeTenant.id,
@@ -1093,8 +1189,8 @@ export default function App() {
       classId: scopedClasses[0]?.id ?? 'c1',
       className: newVideoForm.className,
       section: newVideoForm.section,
-      teacherId: currentUser.id,
-      teacherName: currentUser.name,
+      teacherId: assignedTeacher?.id || currentUser.id,
+      teacherName: assignedTeacher?.name || currentUser.name,
       scheduledStartTime: newVideoForm.scheduledStartTime,
       durationMinutes: newVideoForm.durationMinutes,
       meetingLink: `livekit://ia-${activeTenant.id.toLowerCase()}-${meetingId.toLowerCase()}`,
@@ -1102,26 +1198,53 @@ export default function App() {
       participantsCount: 0,
     };
     setStore(prev => ({ ...prev, videoMeetings: [meeting, ...prev.videoMeetings] }));
-    persistOrReport(() => scheduleSchoolVideoMeeting(meeting));
+    const channels: Array<'Email' | 'WhatsApp'> = [];
+    if (newVideoForm.notifyEmail) channels.push('Email');
+    if (newVideoForm.notifyWhatsApp) channels.push('WhatsApp');
+    persistOrReport(
+      () => scheduleSchoolVideoMeeting(meeting),
+      () => {
+        if (channels.length > 0) {
+          persistOrReport(
+            () =>
+              dispatchSchoolNotifications({
+                eventType: 'class_scheduled',
+                channels,
+                meetingId: meeting.id,
+                className: meeting.className,
+                section: meeting.section,
+                teacherId: meeting.teacherId,
+              }),
+            handleDispatchSummary
+          );
+        }
+      }
+    );
     setShowScheduleVideo(false);
     setNewVideoForm(f => ({ ...f, title: '' }));
   };
 
   const handleSendNotification = (e: React.FormEvent) => {
     e.preventDefault();
-    const notif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      tenantId: activeTenant.id,
-      title: newNotifForm.title,
-      message: newNotifForm.message,
-      recipientType: newNotifForm.recipientType,
-      channel: newNotifForm.channel,
-      status: 'Delivered',
-      sentAt: new Date().toLocaleString(),
-      category: 'General',
-    };
-    setStore(prev => ({ ...prev, notifications: [notif, ...prev.notifications] }));
-    persistOrReport(() => sendSchoolNotification(notif));
+    const channels: Array<'Email' | 'WhatsApp' | 'SMS' | 'Push'> =
+      newNotifForm.channelMode === 'Both'
+        ? ['Email', 'WhatsApp']
+        : [newNotifForm.channelMode];
+    const selectedMeeting = scopedMeetings.find(m => m.id === newNotifForm.meetingId);
+    persistOrReport(
+      () =>
+        dispatchSchoolNotifications({
+          eventType: 'manual',
+          channels,
+          recipientBasis: newNotifForm.recipientType,
+          title: newNotifForm.title,
+          message: newNotifForm.message,
+          className: newNotifForm.className || selectedMeeting?.className || undefined,
+          section: selectedMeeting?.section || undefined,
+          meetingId: selectedMeeting?.id || undefined,
+        }),
+      handleDispatchSummary
+    );
     setShowNotificationModal(false);
     setNewNotifForm(f => ({ ...f, title: '', message: '' }));
   };
@@ -1138,21 +1261,90 @@ export default function App() {
         return m;
       }),
     }));
-    persistOrReport(() => startSchoolVideoMeeting(id));
+    persistOrReport(
+      () => startSchoolVideoMeeting(id),
+      updated => {
+        const ref = updated || target;
+        if (ref) {
+          persistOrReport(
+            () =>
+              dispatchSchoolNotifications({
+                eventType: 'class_started',
+                channels: ['Email', 'WhatsApp'],
+                meetingId: ref.id,
+                className: ref.className,
+                section: ref.section,
+                teacherId: ref.teacherId,
+              }),
+            handleDispatchSummary
+          );
+        }
+      }
+    );
     if (target) setActiveVideoRoom(target);
   };
 
-  const endVideoMeeting = (id: string) => {
+  const endVideoMeeting = (id: string, presentStudentIds: string[] = []) => {
     const recordingUrl = `https://recordings.${activeTenant.slug}.edu/${id}`;
+    const meeting = scopedMeetings.find(m => m.id === id);
+    const today = new Date().toISOString().split('T')[0];
     setStore(prev => ({
       ...prev,
       videoMeetings: prev.videoMeetings.map(m =>
         m.id === id && m.tenantId === activeTenant.id
-          ? { ...m, status: 'ended', recordingUrl }
+          ? { ...m, status: 'ended', recordingUrl, participantsCount: presentStudentIds.length }
           : m
       ),
     }));
     persistOrReport(() => endSchoolVideoMeeting(id, recordingUrl));
+
+    if (meeting) {
+      const classStudents = scopedStudents.filter(
+        s => s.className === meeting.className && (!meeting.section || s.section === meeting.section)
+      );
+      const roster = classStudents.length > 0 ? classStudents : scopedStudents;
+      const presentSet = new Set(presentStudentIds);
+      const generatedAttendance: AttendanceRecord[] = roster.map(st => ({
+        id: `att_vs_${Date.now()}_${st.id}`,
+        tenantId: activeTenant.id,
+        studentId: st.id,
+        studentName: st.name,
+        classId: st.classId,
+        className: st.className,
+        section: st.section,
+        date: today,
+        status: presentSet.has(st.id) ? 'Present' : 'Absent',
+        recordedBy: currentUser.name,
+        method: 'Video Session',
+      }));
+      if (generatedAttendance.length > 0) {
+        setStore(prev => ({
+          ...prev,
+          attendance: [
+            ...generatedAttendance,
+            ...prev.attendance.filter(
+              a => !(a.tenantId === activeTenant.id && a.date === today && roster.some(r => r.id === a.studentId))
+            ),
+          ],
+        }));
+        generatedAttendance.forEach(rec => {
+          persistOrReport(() => markSchoolAttendance(rec));
+        });
+      }
+      persistOrReport(
+        () =>
+          dispatchSchoolNotifications({
+            eventType: 'class_ended',
+            channels: ['Email', 'WhatsApp'],
+            meetingId: meeting.id,
+            className: meeting.className,
+            section: meeting.section,
+            teacherId: meeting.teacherId,
+            presentStudentIds,
+          }),
+        handleDispatchSummary
+      );
+    }
     setActiveVideoRoom(null);
   };
 
@@ -1490,6 +1682,14 @@ export default function App() {
                 </div>
               </div>
             )}
+            {statusNotice && (
+              <div className="mb-6 bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-lg text-sm flex items-center justify-between gap-3">
+                <span>{statusNotice}</span>
+                <button type="button" onClick={() => setStatusNotice(null)} aria-label="Dismiss notice">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* PLATFORM SUPER ADMIN VIEWS */}
             {mode === 'platform' && isSuperAdmin && activeTab === 'platform_dashboard' && (
@@ -1726,7 +1926,16 @@ export default function App() {
 
                   {activeTab === 'teachers' && (
                     <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Teachers</h2>
+                      <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-2xl font-semibold text-white">Teachers</h2>
+                        <button
+                          onClick={() => setShowAddTeacher(true)}
+                          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Add Teacher</span>
+                        </button>
+                      </div>
                       {scopedTeachers.length === 0 ? (
                         <p className="text-sm text-slate-400">No teachers assigned to this school yet.</p>
                       ) : (
@@ -1736,10 +1945,11 @@ export default function App() {
                               <div className="w-12 h-12 rounded-lg bg-slate-800 border border-slate-700 text-sm font-semibold text-indigo-300 flex items-center justify-center shrink-0">
                                 {getInitials(t.name)}
                               </div>
-                              <div>
-                                <p className="font-semibold text-white">{t.name}</p>
+                              <div className="min-w-0">
+                                <p className="font-semibold text-white truncate">{t.name}</p>
                                 <p className="text-xs font-mono text-slate-400">{t.employeeId} · {t.status}</p>
                                 <p className="text-xs text-slate-300 mt-2">{t.qualification} · {t.experienceYears} yrs</p>
+                                <p className="text-xs text-indigo-300 mt-1 truncate">{t.email}{t.phone ? ` · ${t.phone}` : ''}</p>
                                 <p className="text-xs text-slate-400 mt-1">{t.subjects.join(', ')}</p>
                               </div>
                             </div>
@@ -2008,26 +2218,46 @@ export default function App() {
 
                   {activeTab === 'notifications' && (
                     <div className="space-y-5">
-                      <div className="flex items-center justify-between">
-                        <h2 className="text-2xl font-semibold text-white">Notifications</h2>
-                        <button onClick={() => setShowNotificationModal(true)} className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h2 className="text-2xl font-semibold text-white">Notifications</h2>
+                          <p className="text-xs text-slate-400 mt-1">Email & WhatsApp alerts for class schedule, start, end, and participant attendance.</p>
+                        </div>
+                        <button onClick={() => setShowNotificationModal(true)} className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2">
                           <Send className="w-4 h-4" />
-                          <span>Broadcast</span>
+                          <span>Send Notification</span>
                         </button>
                       </div>
                       <div className="bg-slate-900 border border-slate-800 rounded-lg divide-y divide-slate-800/80">
-                        {scopedNotifications.map(n => (
-                          <div key={n.id} className="p-4 text-xs flex justify-between gap-4">
-                            <div>
-                              <p className="text-sm font-medium text-white">{n.title}</p>
-                              <p className="text-slate-400 mt-1">{n.message}</p>
+                        {scopedNotifications.length === 0 ? (
+                          <p className="p-5 text-xs text-slate-400">No notifications sent yet.</p>
+                        ) : (
+                          scopedNotifications.map(n => (
+                            <div key={n.id} className="p-4 text-xs flex flex-wrap justify-between gap-4">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-medium text-white">{n.title}</p>
+                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-indigo-300 text-[10px] font-medium">
+                                    {n.recipientType}{n.recipientCount ? ` (${n.recipientCount})` : ''}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                    {n.category}
+                                  </span>
+                                </div>
+                                <p className="text-slate-400 mt-1">{n.message}</p>
+                                {n.recipientName && (
+                                  <p className="text-[11px] text-slate-500 mt-1">Recipients: {n.recipientName}</p>
+                                )}
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className={n.status === 'Delivered' ? 'text-emerald-400 font-medium' : n.status === 'Failed' ? 'text-rose-400 font-medium' : 'text-amber-400 font-medium'}>
+                                  {n.channel} · {n.status}
+                                </p>
+                                <p className="font-mono text-slate-500 mt-1">{n.sentAt}</p>
+                              </div>
                             </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-slate-300">{n.channel} · {n.status}</p>
-                              <p className="font-mono text-slate-500 mt-1">{n.sentAt}</p>
-                            </div>
-                          </div>
-                        ))}
+                          ))
+                        )}
                       </div>
                     </div>
                   )}
@@ -2075,11 +2305,45 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <input required placeholder="Parent name" value={newStudentForm.parentName} onChange={e => setNewStudentForm({ ...newStudentForm, parentName: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
-                <input required placeholder="Parent phone" value={newStudentForm.parentPhone} onChange={e => setNewStudentForm({ ...newStudentForm, parentPhone: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Parent WhatsApp / phone" value={newStudentForm.parentPhone} onChange={e => setNewStudentForm({ ...newStudentForm, parentPhone: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               </div>
+              <input type="email" placeholder="Parent / student email (for class notifications)" value={newStudentForm.parentEmail} onChange={e => setNewStudentForm({ ...newStudentForm, parentEmail: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowAddStudent(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
                 <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Complete Admission</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Teacher Modal */}
+      {showAddTeacher && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
+            <h3 className="text-lg font-semibold text-white">Add Teacher — {activeTenant.name}</h3>
+            <form onSubmit={handleCreateTeacher} className="space-y-3 text-sm">
+              <input required placeholder="Teacher full name" value={newTeacherForm.name} onChange={e => setNewTeacherForm({ ...newTeacherForm, name: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div className="grid grid-cols-2 gap-3">
+                <input required type="email" placeholder="Email address" value={newTeacherForm.email} onChange={e => setNewTeacherForm({ ...newTeacherForm, email: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input placeholder="WhatsApp / phone (+1...)" value={newTeacherForm.phone} onChange={e => setNewTeacherForm({ ...newTeacherForm, phone: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input placeholder="Qualification (e.g. M.Sc, B.Ed)" value={newTeacherForm.qualification} onChange={e => setNewTeacherForm({ ...newTeacherForm, qualification: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input type="number" min={0} placeholder="Experience (years)" value={newTeacherForm.experienceYears} onChange={e => setNewTeacherForm({ ...newTeacherForm, experienceYears: Number(e.target.value) })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input placeholder="Subjects (comma-separated)" value={newTeacherForm.subjects} onChange={e => setNewTeacherForm({ ...newTeacherForm, subjects: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input placeholder="Assigned classes (e.g. Grade 10-A)" value={newTeacherForm.assignedClasses} onChange={e => setNewTeacherForm({ ...newTeacherForm, assignedClasses: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <select value={newTeacherForm.status} onChange={e => setNewTeacherForm({ ...newTeacherForm, status: e.target.value as Teacher['status'] })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white">
+                <option value="Active">Active</option>
+                <option value="On Leave">On Leave</option>
+                <option value="Substitute">Substitute</option>
+              </select>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowAddTeacher(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Teacher</button>
               </div>
             </form>
           </div>
@@ -2093,13 +2357,37 @@ export default function App() {
             <h3 className="text-lg font-semibold text-white">Schedule Video Class</h3>
             <form onSubmit={handleScheduleVideo} className="space-y-3 text-sm">
               <input required placeholder="Class title" value={newVideoForm.title} onChange={e => setNewVideoForm({ ...newVideoForm, title: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <input placeholder="Subject" value={newVideoForm.subject} onChange={e => setNewVideoForm({ ...newVideoForm, subject: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
                 <input placeholder="Class" value={newVideoForm.className} onChange={e => setNewVideoForm({ ...newVideoForm, className: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input placeholder="Section" value={newVideoForm.section} onChange={e => setNewVideoForm({ ...newVideoForm, section: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <select
+                value={newVideoForm.teacherId || scopedTeachers[0]?.id || ''}
+                onChange={e => setNewVideoForm({ ...newVideoForm, teacherId: e.target.value })}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+              >
+                {scopedTeachers.length === 0 ? (
+                  <option value="">{currentUser.name} (Current User)</option>
+                ) : (
+                  scopedTeachers.map(t => (
+                    <option key={t.id} value={t.id}>{t.name} ({t.subjects.join(', ')})</option>
+                  ))
+                )}
+              </select>
+              <div className="flex flex-wrap gap-4 text-xs text-slate-300 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={newVideoForm.notifyEmail} onChange={e => setNewVideoForm({ ...newVideoForm, notifyEmail: e.target.checked })} className="accent-indigo-500" />
+                  <span>Auto-send Email to teacher & students</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={newVideoForm.notifyWhatsApp} onChange={e => setNewVideoForm({ ...newVideoForm, notifyWhatsApp: e.target.checked })} className="accent-emerald-500" />
+                  <span>Auto-send WhatsApp alert</span>
+                </label>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowScheduleVideo(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Schedule</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Schedule & Notify</button>
               </div>
             </form>
           </div>
@@ -2110,27 +2398,38 @@ export default function App() {
       {showNotificationModal && (
         <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
-            <h3 className="text-lg font-semibold text-white">Broadcast Notification</h3>
+            <h3 className="text-lg font-semibold text-white">Send Email / WhatsApp Notification</h3>
             <form onSubmit={handleSendNotification} className="space-y-3 text-sm">
-              <input required placeholder="Title" value={newNotifForm.title} onChange={e => setNewNotifForm({ ...newNotifForm, title: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
-              <textarea required rows={3} placeholder="Message" value={newNotifForm.message} onChange={e => setNewNotifForm({ ...newNotifForm, message: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <input required placeholder="Subject / title" value={newNotifForm.title} onChange={e => setNewNotifForm({ ...newNotifForm, title: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <textarea required rows={3} placeholder="Message body" value={newNotifForm.message} onChange={e => setNewNotifForm({ ...newNotifForm, message: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               <div className="grid grid-cols-2 gap-3">
-                <select value={newNotifForm.channel} onChange={e => setNewNotifForm({ ...newNotifForm, channel: e.target.value as NotificationItem['channel'] })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white">
-                  <option value="WhatsApp">WhatsApp</option>
+                <select value={newNotifForm.channelMode} onChange={e => setNewNotifForm({ ...newNotifForm, channelMode: e.target.value as 'WhatsApp' | 'Email' | 'Both' | 'SMS' })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white">
+                  <option value="Both">Email + WhatsApp</option>
+                  <option value="WhatsApp">WhatsApp Only</option>
+                  <option value="Email">Email Only</option>
                   <option value="SMS">SMS</option>
-                  <option value="Email">Email</option>
-                  <option value="Push">Push</option>
                 </select>
                 <select value={newNotifForm.recipientType} onChange={e => setNewNotifForm({ ...newNotifForm, recipientType: e.target.value as NotificationItem['recipientType'] })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white">
-                  <option value="All">All</option>
-                  <option value="Parent">Parents</option>
-                  <option value="Teacher">Teachers</option>
-                  <option value="Class">Class</option>
+                  <option value="All">All (Teachers & Parents)</option>
+                  <option value="Teacher">Teachers Only</option>
+                  <option value="Parent">Parents / Students</option>
+                  <option value="Class">Specific Class</option>
+                  <option value="Participants">Joined Participants</option>
+                  <option value="Absent">Absent Students</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input placeholder="Class filter (optional, e.g. Grade 10)" value={newNotifForm.className} onChange={e => setNewNotifForm({ ...newNotifForm, className: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <select value={newNotifForm.meetingId} onChange={e => setNewNotifForm({ ...newNotifForm, meetingId: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white">
+                  <option value="">Any video class</option>
+                  {scopedMeetings.map(m => (
+                    <option key={m.id} value={m.id}>{m.title} ({m.className}-{m.section})</option>
+                  ))}
                 </select>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowNotificationModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Send</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Dispatch</button>
               </div>
             </form>
           </div>

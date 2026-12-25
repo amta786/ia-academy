@@ -35,3 +35,9 @@ livekit:
   url: ${LIVEKIT_URL:}
   api-key: ${LIVEKIT_API_KEY:}
   api-secret: ${LIVEKIT_API_SECRET:}
+
+notifications:
+  resend-api-key: ${RESEND_API_KEY:}
+  email-from: ${EMAIL_FROM:}
+  whatsapp-access-token: ${WHATSAPP_ACCESS_TOKEN:}
+  whatsapp-phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}

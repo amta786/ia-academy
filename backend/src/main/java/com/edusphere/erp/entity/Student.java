@@ -42,6 +42,9 @@ public class Student {
     @Column(name = "parent_phone")
     private String parentPhone;
 
+    @Column(name = "parent_email")
+    private String parentEmail;
+
     private String address;
 
     @Column(name = "emergency_contact")
@@ -98,6 +101,9 @@ public class Student {
 
     public String getParentPhone() { return parentPhone; }
     public void setParentPhone(String parentPhone) { this.parentPhone = parentPhone; }
+
+    public String getParentEmail() { return parentEmail; }
+    public void setParentEmail(String parentEmail) { this.parentEmail = parentEmail; }
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }

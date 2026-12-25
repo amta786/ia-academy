@@ -21,6 +21,15 @@ public class SchoolNotification {
     @Column(name = "recipient_type")
     private String recipientType = "All";
 
+    @Column(name = "recipient_name")
+    private String recipientName;
+
+    @Column(name = "recipient_count")
+    private Integer recipientCount;
+
+    @Column(name = "delivery_mode")
+    private String deliveryMode = "Queued";
+
     private String channel = "WhatsApp";
     private String status = "Delivered";
 
@@ -50,6 +59,15 @@ public class SchoolNotification {
 
     public String getRecipientType() { return recipientType; }
     public void setRecipientType(String recipientType) { this.recipientType = recipientType; }
+
+    public String getRecipientName() { return recipientName; }
+    public void setRecipientName(String recipientName) { this.recipientName = recipientName; }
+
+    public Integer getRecipientCount() { return recipientCount; }
+    public void setRecipientCount(Integer recipientCount) { this.recipientCount = recipientCount; }
+
+    public String getDeliveryMode() { return deliveryMode; }
+    public void setDeliveryMode(String deliveryMode) { this.deliveryMode = deliveryMode; }
 
     public String getChannel() { return channel; }
     public void setChannel(String channel) { this.channel = channel; }
