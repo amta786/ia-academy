@@ -23,6 +23,8 @@ import {
   Send,
   X,
   Menu,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import type {
   User,
@@ -88,6 +90,8 @@ import {
   createSchoolStudent,
   createSchoolSyllabus,
   createSchoolTeacher,
+  deleteSchoolStudent,
+  deleteSchoolTeacher,
   dispatchSchoolNotifications,
   endSchoolVideoMeeting,
   ensureBackendAuth,
@@ -116,7 +120,9 @@ import {
   updatePlatformPlan,
   updatePlatformTenant,
   updatePlatformTenantStatus,
+  updateSchoolStudent,
   updateSchoolSyllabus,
+  updateSchoolTeacher,
   type ApiResult,
 } from './lib/apiClient';
 
@@ -247,6 +253,8 @@ export default function App() {
   const [openRegisterSchool, setOpenRegisterSchool] = useState(false);
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [showAddTeacher, setShowAddTeacher] = useState(false);
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
   const [showScheduleVideo, setShowScheduleVideo] = useState(false);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
@@ -499,12 +507,18 @@ export default function App() {
 
     void fetchSchoolStudents().then(res => {
       if (res.ok && Array.isArray(res.data)) {
-        setStore(prev => ({ ...prev, students: res.data! }));
+        setStore(prev => ({
+          ...prev,
+          students: [...res.data!, ...prev.students.filter(s => s.tenantId !== tenantId)],
+        }));
       }
     });
     void fetchSchoolTeachers().then(res => {
       if (res.ok && Array.isArray(res.data)) {
-        setStore(prev => ({ ...prev, teachers: res.data! }));
+        setStore(prev => ({
+          ...prev,
+          teachers: [...res.data!, ...prev.teachers.filter(t => t.tenantId !== tenantId)],
+        }));
       }
     });
     void fetchSchoolAttendance().then(res => {
@@ -1058,6 +1072,41 @@ export default function App() {
   // ========================
   const handleCreateStudent = (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingStudentId) {
+      const targetId = editingStudentId;
+      const updates: Partial<Student> = {
+        name: newStudentForm.name.trim(),
+        gender: newStudentForm.gender,
+        dob: newStudentForm.dob,
+        className: newStudentForm.className,
+        section: newStudentForm.section,
+        rollNo: newStudentForm.rollNo,
+        parentName: newStudentForm.parentName.trim(),
+        parentPhone: newStudentForm.parentPhone.trim(),
+        parentEmail: newStudentForm.parentEmail.trim() || undefined,
+        address: newStudentForm.address,
+        emergencyContact: newStudentForm.emergencyContact,
+      };
+      setStore(prev => ({
+        ...prev,
+        students: prev.students.map(s => (s.id === targetId && s.tenantId === activeTenant.id ? { ...s, ...updates } : s)),
+      }));
+      persistOrReport(
+        () => updateSchoolStudent(targetId, updates),
+        saved => {
+          setStore(prev => ({
+            ...prev,
+            students: prev.students.map(s => (s.id === targetId ? { ...s, ...saved } : s)),
+          }));
+          setStatusNotice(`Updated student ${saved.name} in database.`);
+        }
+      );
+      setEditingStudentId(null);
+      setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', parentEmail: '', address: '', emergencyContact: '' }));
+      setShowAddStudent(false);
+      return;
+    }
+
     if (activeTenant.studentCapacity > 0 && scopedStudents.length >= activeTenant.studentCapacity) {
       setBannerError(
         `Student capacity limit (${activeTenant.studentCapacity}) reached for ${activeTenant.name} (${activeTenant.planCode}).`
@@ -1065,11 +1114,12 @@ export default function App() {
       setShowAddStudent(false);
       return;
     }
+    const tempId = `s_${Date.now()}`;
     const student: Student = {
-      id: `s_${Date.now()}`,
+      id: tempId,
       tenantId: activeTenant.id,
-      admissionNo: `${activeTenant.schoolCode}-${Math.floor(100 + Math.random() * 900)}`,
-      name: newStudentForm.name,
+      admissionNo: `${activeTenant.schoolCode}-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: newStudentForm.name.trim(),
       gender: newStudentForm.gender,
       dob: newStudentForm.dob,
       classId: scopedClasses[0]?.id ?? 'c1',
@@ -1077,8 +1127,8 @@ export default function App() {
       section: newStudentForm.section,
       rollNo: newStudentForm.rollNo,
       parentId: 'u6',
-      parentName: newStudentForm.parentName,
-      parentPhone: newStudentForm.parentPhone,
+      parentName: newStudentForm.parentName.trim(),
+      parentPhone: newStudentForm.parentPhone.trim(),
       parentEmail: newStudentForm.parentEmail.trim() || undefined,
       address: newStudentForm.address,
       emergencyContact: newStudentForm.emergencyContact,
@@ -1104,9 +1154,47 @@ export default function App() {
         ...prev.tenantAuditLogs,
       ],
     }));
-    persistOrReport(() => createSchoolStudent(student));
+    persistOrReport(
+      () => createSchoolStudent(student),
+      saved => {
+        setStore(prev => ({
+          ...prev,
+          students: prev.students.map(s => (s.id === tempId ? { ...s, ...saved } : s)),
+        }));
+        setStatusNotice(`Saved student ${saved.name} (${saved.admissionNo}).`);
+      }
+    );
     setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', parentEmail: '', address: '', emergencyContact: '' }));
     setShowAddStudent(false);
+  };
+
+  const openEditStudent = (s: Student) => {
+    setEditingStudentId(s.id);
+    setNewStudentForm({
+      name: s.name,
+      gender: s.gender || 'Other',
+      dob: s.dob || '2010-06-15',
+      className: s.className || 'Grade 10',
+      section: s.section || 'A',
+      rollNo: s.rollNo || 1,
+      parentName: s.parentName || '',
+      parentPhone: s.parentPhone || '',
+      parentEmail: s.parentEmail || '',
+      address: s.address || '',
+      emergencyContact: s.emergencyContact || '',
+    });
+    setShowAddStudent(true);
+  };
+
+  const handleDeleteStudent = (s: Student) => {
+    setStore(prev => ({
+      ...prev,
+      students: prev.students.filter(x => !(x.id === s.id && x.tenantId === activeTenant.id)),
+    }));
+    persistOrReport(
+      () => deleteSchoolStudent(s.id),
+      () => setStatusNotice(`Removed student ${s.name}.`)
+    );
   };
 
   const handleCreateTeacher = (e: React.FormEvent) => {
@@ -1119,8 +1207,51 @@ export default function App() {
       .split(',')
       .map(c => c.trim())
       .filter(Boolean);
+
+    if (editingTeacherId) {
+      const targetId = editingTeacherId;
+      const updates: Partial<Teacher> = {
+        name: newTeacherForm.name.trim(),
+        email: newTeacherForm.email.trim(),
+        phone: newTeacherForm.phone.trim(),
+        qualification: newTeacherForm.qualification.trim(),
+        experienceYears: Number(newTeacherForm.experienceYears) || 1,
+        subjects: subjects.length > 0 ? subjects : ['General'],
+        assignedClasses,
+        status: newTeacherForm.status,
+      };
+      setStore(prev => ({
+        ...prev,
+        teachers: prev.teachers.map(t => (t.id === targetId && t.tenantId === activeTenant.id ? { ...t, ...updates } : t)),
+      }));
+      persistOrReport(
+        () => updateSchoolTeacher(targetId, updates),
+        saved => {
+          setStore(prev => ({
+            ...prev,
+            teachers: prev.teachers.map(t => (t.id === targetId ? { ...t, ...saved } : t)),
+          }));
+          setStatusNotice(`Updated teacher ${saved.name} in database.`);
+        }
+      );
+      setEditingTeacherId(null);
+      setNewTeacherForm({
+        name: '',
+        email: '',
+        phone: '',
+        qualification: 'M.Sc, B.Ed',
+        experienceYears: 5,
+        subjects: 'Mathematics, Physics',
+        assignedClasses: 'Grade 10-A',
+        status: 'Active',
+      });
+      setShowAddTeacher(false);
+      return;
+    }
+
+    const tempId = `t_${Date.now()}`;
     const teacher: Teacher = {
-      id: `t_${Date.now()}`,
+      id: tempId,
       tenantId: activeTenant.id,
       employeeId: `${activeTenant.schoolCode}-T${Math.floor(100 + Math.random() * 900)}`,
       name: newTeacherForm.name.trim(),
@@ -1150,7 +1281,16 @@ export default function App() {
         ...prev.tenantAuditLogs,
       ],
     }));
-    persistOrReport(() => createSchoolTeacher(teacher));
+    persistOrReport(
+      () => createSchoolTeacher(teacher),
+      saved => {
+        setStore(prev => ({
+          ...prev,
+          teachers: prev.teachers.map(t => (t.id === tempId ? { ...t, ...saved } : t)),
+        }));
+        setStatusNotice(`Saved teacher ${saved.name} (${saved.employeeId}).`);
+      }
+    );
     setNewTeacherForm({
       name: '',
       email: '',
@@ -1162,7 +1302,32 @@ export default function App() {
       status: 'Active',
     });
     setShowAddTeacher(false);
-    setStatusNotice(`Teacher ${teacher.name} added to ${activeTenant.name}.`);
+  };
+
+  const openEditTeacher = (t: Teacher) => {
+    setEditingTeacherId(t.id);
+    setNewTeacherForm({
+      name: t.name,
+      email: t.email,
+      phone: t.phone || '',
+      qualification: t.qualification || '',
+      experienceYears: t.experienceYears || 1,
+      subjects: (t.subjects || []).join(', '),
+      assignedClasses: (t.assignedClasses || []).join(', '),
+      status: t.status || 'Active',
+    });
+    setShowAddTeacher(true);
+  };
+
+  const handleDeleteTeacher = (t: Teacher) => {
+    setStore(prev => ({
+      ...prev,
+      teachers: prev.teachers.filter(x => !(x.id === t.id && x.tenantId === activeTenant.id)),
+    }));
+    persistOrReport(
+      () => deleteSchoolTeacher(t.id),
+      () => setStatusNotice(`Removed teacher ${t.name}.`)
+    );
   };
 
   const handleDispatchSummary = (res: { notifications: NotificationItem[]; summary: { totalDispatched: number; liveDelivered: number; queuedPreview: number; emailConfigured: boolean; whatsappConfigured: boolean } }) => {
@@ -1880,7 +2045,7 @@ export default function App() {
                             Scoped to {activeTenant.name} · {scopedStudents.length} / {activeTenant.studentCapacity} capacity
                           </p>
                         </div>
-                        <button onClick={() => setShowAddStudent(true)} className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2">
+                        <button onClick={() => { setEditingStudentId(null); setNewStudentForm(f => ({ ...f, name: '', parentName: '', parentPhone: '', parentEmail: '', address: '', emergencyContact: '' })); setShowAddStudent(true); }} className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2">
                           <Plus className="w-4 h-4" />
                           <span>Admit Student</span>
                         </button>
@@ -1893,12 +2058,13 @@ export default function App() {
                               <th className="py-3 px-4 font-medium">Admission No</th>
                               <th className="py-3 px-4 font-medium">Class</th>
                               <th className="py-3 px-4 font-medium">Guardian</th>
-                              <th className="py-3 px-5 font-medium text-right">Attendance</th>
+                              <th className="py-3 px-4 font-medium text-right">Attendance</th>
+                              <th className="py-3 px-5 font-medium text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/80">
                             {scopedStudents.length === 0 ? (
-                              <tr><td colSpan={5} className="py-8 text-center text-sm text-slate-400">No students enrolled yet in this tenant.</td></tr>
+                              <tr><td colSpan={6} className="py-8 text-center text-sm text-slate-400">No students enrolled yet in this tenant.</td></tr>
                             ) : (
                               scopedStudents.map(s => (
                                 <tr key={s.id} className="hover:bg-slate-800/40">
@@ -1913,8 +2079,18 @@ export default function App() {
                                   </td>
                                   <td className="py-3 px-4 font-mono text-xs text-indigo-300">{s.admissionNo}</td>
                                   <td className="py-3 px-4 text-xs text-slate-300">{s.className}-{s.section}</td>
-                                  <td className="py-3 px-4 text-xs text-slate-300">{s.parentName} · {s.parentPhone}</td>
-                                  <td className="py-3 px-5 text-right font-mono text-xs tabular-nums text-emerald-400">{s.attendancePercentage}%</td>
+                                  <td className="py-3 px-4 text-xs text-slate-300">{s.parentName} · {s.parentPhone}{s.parentEmail ? ` · ${s.parentEmail}` : ''}</td>
+                                  <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-emerald-400">{s.attendancePercentage}%</td>
+                                  <td className="py-3 px-5 text-right">
+                                    <div className="inline-flex items-center gap-2">
+                                      <button type="button" onClick={() => openEditStudent(s)} className="p-1.5 rounded hover:bg-slate-700 text-slate-300 hover:text-white" aria-label={`Edit ${s.name}`}>
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button type="button" onClick={() => handleDeleteStudent(s)} className="p-1.5 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-400" aria-label={`Delete ${s.name}`}>
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
                                 </tr>
                               ))
                             )}
@@ -1929,7 +2105,7 @@ export default function App() {
                       <div className="flex items-center justify-between gap-3">
                         <h2 className="text-2xl font-semibold text-white">Teachers</h2>
                         <button
-                          onClick={() => setShowAddTeacher(true)}
+                          onClick={() => { setEditingTeacherId(null); setShowAddTeacher(true); }}
                           className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
                         >
                           <Plus className="w-4 h-4" />
@@ -1941,16 +2117,26 @@ export default function App() {
                       ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                           {scopedTeachers.map(t => (
-                            <div key={t.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 flex gap-4">
-                              <div className="w-12 h-12 rounded-lg bg-slate-800 border border-slate-700 text-sm font-semibold text-indigo-300 flex items-center justify-center shrink-0">
-                                {getInitials(t.name)}
+                            <div key={t.id} className="bg-slate-900 border border-slate-800 rounded-lg p-5 flex gap-4 justify-between">
+                              <div className="flex gap-4 min-w-0">
+                                <div className="w-12 h-12 rounded-lg bg-slate-800 border border-slate-700 text-sm font-semibold text-indigo-300 flex items-center justify-center shrink-0">
+                                  {getInitials(t.name)}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-white truncate">{t.name}</p>
+                                  <p className="text-xs font-mono text-slate-400">{t.employeeId} · {t.status}</p>
+                                  <p className="text-xs text-slate-300 mt-2">{t.qualification} · {t.experienceYears} yrs</p>
+                                  <p className="text-xs text-indigo-300 mt-1 truncate">{t.email}{t.phone ? ` · ${t.phone}` : ''}</p>
+                                  <p className="text-xs text-slate-400 mt-1">{t.subjects.join(', ')}</p>
+                                </div>
                               </div>
-                              <div className="min-w-0">
-                                <p className="font-semibold text-white truncate">{t.name}</p>
-                                <p className="text-xs font-mono text-slate-400">{t.employeeId} · {t.status}</p>
-                                <p className="text-xs text-slate-300 mt-2">{t.qualification} · {t.experienceYears} yrs</p>
-                                <p className="text-xs text-indigo-300 mt-1 truncate">{t.email}{t.phone ? ` · ${t.phone}` : ''}</p>
-                                <p className="text-xs text-slate-400 mt-1">{t.subjects.join(', ')}</p>
+                              <div className="flex items-start gap-1 shrink-0">
+                                <button type="button" onClick={() => openEditTeacher(t)} className="p-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white" aria-label={`Edit ${t.name}`}>
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button type="button" onClick={() => handleDeleteTeacher(t)} className="p-1.5 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-400" aria-label={`Delete ${t.name}`}>
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                             </div>
                           ))}
@@ -2296,7 +2482,7 @@ export default function App() {
       {showAddStudent && (
         <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
-            <h3 className="text-lg font-semibold text-white">Admit Student — {activeTenant.name}</h3>
+            <h3 className="text-lg font-semibold text-white">{editingStudentId ? 'Edit Student' : 'Admit Student'} — {activeTenant.name}</h3>
             <form onSubmit={handleCreateStudent} className="space-y-3 text-sm">
               <input required placeholder="Student full name" value={newStudentForm.name} onChange={e => setNewStudentForm({ ...newStudentForm, name: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               <div className="grid grid-cols-2 gap-3">
@@ -2309,19 +2495,19 @@ export default function App() {
               </div>
               <input type="email" placeholder="Parent / student email (for class notifications)" value={newStudentForm.parentEmail} onChange={e => setNewStudentForm({ ...newStudentForm, parentEmail: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowAddStudent(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Complete Admission</button>
+                <button type="button" onClick={() => { setShowAddStudent(false); setEditingStudentId(null); }} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">{editingStudentId ? 'Update Student' : 'Complete Admission'}</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* Add Teacher Modal */}
+      {/* Add / Edit Teacher Modal */}
       {showAddTeacher && (
         <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
-            <h3 className="text-lg font-semibold text-white">Add Teacher — {activeTenant.name}</h3>
+            <h3 className="text-lg font-semibold text-white">{editingTeacherId ? 'Edit Teacher' : 'Add Teacher'} — {activeTenant.name}</h3>
             <form onSubmit={handleCreateTeacher} className="space-y-3 text-sm">
               <input required placeholder="Teacher full name" value={newTeacherForm.name} onChange={e => setNewTeacherForm({ ...newTeacherForm, name: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               <div className="grid grid-cols-2 gap-3">
@@ -2342,8 +2528,8 @@ export default function App() {
                 <option value="Substitute">Substitute</option>
               </select>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowAddTeacher(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Teacher</button>
+                <button type="button" onClick={() => { setShowAddTeacher(false); setEditingTeacherId(null); }} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">{editingTeacherId ? 'Update Teacher' : 'Save Teacher'}</button>
               </div>
             </form>
           </div>

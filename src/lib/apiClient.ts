@@ -492,6 +492,43 @@ export async function createSchoolStudent(student: Partial<Student>): Promise<Ap
   });
 }
 
+export async function updateSchoolStudent(
+  id: string,
+  student: Partial<Student>
+): Promise<ApiResult<Student>> {
+  const { dob, admissionDate, ...rest } = student;
+  return apiFetch<Student>(`/api/school/students/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...rest,
+      ...(dob ? { dob } : {}),
+      ...(admissionDate ? { admissionDate } : {}),
+    }),
+  });
+}
+
+export async function deleteSchoolStudent(id: string): Promise<ApiResult<void>> {
+  return apiFetch<void>(`/api/school/students/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateSchoolTeacher(
+  id: string,
+  teacher: Partial<Teacher>
+): Promise<ApiResult<Teacher>> {
+  return apiFetch<Teacher>(`/api/school/teachers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(teacher),
+  });
+}
+
+export async function deleteSchoolTeacher(id: string): Promise<ApiResult<void>> {
+  return apiFetch<void>(`/api/school/teachers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchSchoolAttendance(): Promise<ApiResult<AttendanceRecord[]>> {
   return apiFetch<AttendanceRecord[]>('/api/school/attendance');
 }

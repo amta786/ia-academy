@@ -22,6 +22,7 @@ public class DataInitializer implements CommandLineRunner {
     private final TenantSubscriptionRepository subscriptionRepository;
     private final SubscriptionInvoiceRepository subInvoiceRepository;
     private final StudentRepository studentRepository;
+    private final TeacherRepository teacherRepository;
     private final AttendanceRecordRepository attendanceRepository;
     private final ClassSyllabusRepository syllabusRepository;
     private final HomeworkRepository homeworkRepository;
@@ -37,6 +38,7 @@ public class DataInitializer implements CommandLineRunner {
             TenantSubscriptionRepository subscriptionRepository,
             SubscriptionInvoiceRepository subInvoiceRepository,
             StudentRepository studentRepository,
+            TeacherRepository teacherRepository,
             AttendanceRecordRepository attendanceRepository,
             ClassSyllabusRepository syllabusRepository,
             HomeworkRepository homeworkRepository,
@@ -51,6 +53,7 @@ public class DataInitializer implements CommandLineRunner {
         this.subscriptionRepository = subscriptionRepository;
         this.subInvoiceRepository = subInvoiceRepository;
         this.studentRepository = studentRepository;
+        this.teacherRepository = teacherRepository;
         this.attendanceRepository = attendanceRepository;
         this.syllabusRepository = syllabusRepository;
         this.homeworkRepository = homeworkRepository;
@@ -65,9 +68,42 @@ public class DataInitializer implements CommandLineRunner {
         try {
             seedPlans();
             seedTenantsAndSchoolData();
+            seedTeachers();
         } catch (Exception ex) {
             log.warn("DataInitializer skipped or partially failed: {}", ex.getMessage());
         }
+    }
+
+    private void seedTeachers() {
+        if (teacherRepository.count() > 0) return;
+
+        Teacher t1 = new Teacher();
+        t1.setId("t1");
+        t1.setTenantId("TEN-2026-0001");
+        t1.setEmployeeId("IA-001-T101");
+        t1.setName("Prof. Robert Frost");
+        t1.setEmail("teacher@iaacademy.edu");
+        t1.setPhone("+1 555 400 1001");
+        t1.setQualification("Ph.D. Mathematics");
+        t1.setExperienceYears(12);
+        t1.setSubjectsJson("[\"Advanced Mathematics\",\"Physics\"]");
+        t1.setAssignedClassesJson("[\"Grade 10-A\"]");
+        t1.setStatus("Active");
+
+        Teacher t2 = new Teacher();
+        t2.setId("t-gvs-1");
+        t2.setTenantId("TEN-2026-0002");
+        t2.setEmployeeId("GVS-002-T201");
+        t2.setName("Ananya Joshi");
+        t2.setEmail("ananya.joshi@greenvalleyschool.edu");
+        t2.setPhone("+91 98220 44556");
+        t2.setQualification("M.Sc. Chemistry, B.Ed");
+        t2.setExperienceYears(8);
+        t2.setSubjectsJson("[\"Chemistry\",\"Biology\"]");
+        t2.setAssignedClassesJson("[\"Grade 8-A\"]");
+        t2.setStatus("Active");
+
+        teacherRepository.saveAll(List.of(t1, t2));
     }
 
     private void seedPlans() {

@@ -6,6 +6,19 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { AccessToken } from 'livekit-server-sdk';
 import {
+  ensurePostgresReady,
+  getDbStatus,
+  isPostgresConfigured,
+  pgCreateStudent,
+  pgCreateTeacher,
+  pgDeleteStudent,
+  pgDeleteTeacher,
+  pgListStudents,
+  pgListTeachers,
+  pgUpdateStudent,
+  pgUpdateTeacher,
+} from './serverDb.ts';
+import {
   initialSubscriptionPlans,
   initialTenants,
   initialTenantAdmins,
@@ -622,28 +635,75 @@ app.get('/api/school/dashboard', requireAuth, (req: AuthedRequest, res: Response
   });
 });
 
-app.get('/api/school/students', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/school/students', requireAuth, async (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const rows = await pgListStudents(tenantId);
+      res.json(rows);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load students from PostgreSQL.' });
+      return;
+    }
+  }
   res.json(db.students.filter(s => s.tenantId === tenantId));
 });
 
-app.post('/api/school/students', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/school/students', requireAuth, async (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
-  const tenant = db.tenants.find(t => t.id === tenantId)!;
+  const tenant = db.tenants.find(t => t.id === tenantId);
+  const { tenantId: _ignored, ...safeBody } = req.body || {};
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const existing = await pgListStudents(tenantId);
+      if (tenant && tenant.studentCapacity > 0 && existing.length >= tenant.studentCapacity) {
+        res.status(403).json({ error: `Student capacity limit (${tenant.studentCapacity}) reached for plan ${tenant.planCode}.` });
+        return;
+      }
+      const created = await pgCreateStudent(tenantId, safeBody, tenant?.schoolCode || 'IA');
+      db.tenantAuditLogs.unshift({
+        id: `tal-${Date.now()}`,
+        tenantId,
+        userId: req.session!.userId,
+        userName: 'School Admin',
+        role: req.session!.role as any,
+        action: 'CREATE_STUDENT',
+        details: `Registered ${created.name} (${created.admissionNo}) in PostgreSQL.`,
+        timestamp: new Date().toLocaleString(),
+        ipAddress: req.ip || '127.0.0.1',
+      });
+      res.status(201).json(created);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to insert student into PostgreSQL.' });
+      return;
+    }
+  }
+
   const currentCount = db.students.filter(s => s.tenantId === tenantId).length;
-  if (tenant.studentCapacity > 0 && currentCount >= tenant.studentCapacity) {
+  if (tenant && tenant.studentCapacity > 0 && currentCount >= tenant.studentCapacity) {
     res.status(403).json({ error: `Student capacity limit (${tenant.studentCapacity}) reached for plan ${tenant.planCode}.` });
     return;
   }
-  // Explicitly strip any client-supplied tenantId and force session tenantId
-  const { tenantId: _ignored, ...safeBody } = req.body;
   const newStudent = {
-    id: `s_${Date.now()}`,
+    id: safeBody.id || `s_${Date.now()}`,
     ...safeBody,
     tenantId,
-    admissionNo: safeBody.admissionNo || `${tenant.schoolCode}-${Math.floor(100 + Math.random() * 900)}`,
+    admissionNo: safeBody.admissionNo || `${tenant?.schoolCode || 'IA'}-${Math.floor(100 + Math.random() * 900)}`,
     attendancePercentage: 100.0,
     documents: [],
   };
@@ -662,13 +722,95 @@ app.post('/api/school/students', requireAuth, (req: AuthedRequest, res: Response
   res.status(201).json(newStudent);
 });
 
-app.get('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response) => {
+app.put('/api/school/students/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
+  const { tenantId: _ignored, id: _ignoredId, ...safeBody } = req.body || {};
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const updated = await pgUpdateStudent(tenantId, req.params.id, safeBody);
+      if (!updated) {
+        res.status(404).json({ error: 'Student not found for this school.' });
+        return;
+      }
+      res.json(updated);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update student in PostgreSQL.' });
+      return;
+    }
+  }
+
+  const student = db.students.find(s => s.id === req.params.id && s.tenantId === tenantId);
+  if (!student) {
+    res.status(404).json({ error: 'Student not found for this school.' });
+    return;
+  }
+  Object.assign(student, safeBody, { tenantId, id: student.id });
+  res.json(student);
+});
+
+app.delete('/api/school/students/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const removed = await pgDeleteStudent(tenantId, req.params.id);
+      if (!removed) {
+        res.status(404).json({ error: 'Student not found for this school.' });
+        return;
+      }
+      res.status(204).end();
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete student from PostgreSQL.' });
+      return;
+    }
+  }
+
+  const idx = db.students.findIndex(s => s.id === req.params.id && s.tenantId === tenantId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Student not found for this school.' });
+    return;
+  }
+  db.students.splice(idx, 1);
+  res.status(204).end();
+});
+
+app.get('/api/school/teachers', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const rows = await pgListTeachers(tenantId);
+      res.json(rows);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load teachers from PostgreSQL.' });
+      return;
+    }
+  }
   res.json(db.teachers.filter(t => t.tenantId === tenantId));
 });
 
-app.post('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/school/teachers', requireAuth, async (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
   const tenant = db.tenants.find(t => t.id === tenantId);
@@ -679,6 +821,34 @@ app.post('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response
     res.status(400).json({ error: 'Teacher name and email are required.' });
     return;
   }
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const created = await pgCreateTeacher(tenantId, safeBody, tenant?.schoolCode || 'TCH');
+      db.tenantAuditLogs.unshift({
+        id: `tal-${Date.now()}`,
+        tenantId,
+        userId: req.session!.userId,
+        userName: 'School Admin',
+        role: req.session!.role as any,
+        action: 'CREATE_TEACHER',
+        details: `Added teacher ${created.name} (${created.employeeId}) in PostgreSQL.`,
+        timestamp: new Date().toLocaleString(),
+        ipAddress: req.ip || '127.0.0.1',
+      });
+      res.status(201).json(created);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to insert teacher into PostgreSQL.' });
+      return;
+    }
+  }
+
   const subjects = Array.isArray(safeBody.subjects)
     ? safeBody.subjects.map((s: unknown) => String(s).trim()).filter(Boolean)
     : typeof safeBody.subjects === 'string'
@@ -690,7 +860,7 @@ app.post('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response
     ? safeBody.assignedClasses.split(',').map((c: string) => c.trim()).filter(Boolean)
     : [];
   const newTeacher = {
-    id: `t_${Date.now()}`,
+    id: safeBody.id || `t_${Date.now()}`,
     tenantId,
     employeeId:
       (typeof safeBody.employeeId === 'string' && safeBody.employeeId.trim()) ||
@@ -717,6 +887,94 @@ app.post('/api/school/teachers', requireAuth, (req: AuthedRequest, res: Response
     ipAddress: req.ip || '127.0.0.1',
   });
   res.status(201).json(newTeacher);
+});
+
+app.put('/api/school/teachers/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, id: _ignoredId, ...safeBody } = req.body || {};
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const updated = await pgUpdateTeacher(tenantId, req.params.id, safeBody);
+      if (!updated) {
+        res.status(404).json({ error: 'Teacher not found for this school.' });
+        return;
+      }
+      res.json(updated);
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update teacher in PostgreSQL.' });
+      return;
+    }
+  }
+
+  const teacher = db.teachers.find(t => t.id === req.params.id && t.tenantId === tenantId);
+  if (!teacher) {
+    res.status(404).json({ error: 'Teacher not found for this school.' });
+    return;
+  }
+  const subjects =
+    safeBody.subjects === undefined
+      ? teacher.subjects
+      : Array.isArray(safeBody.subjects)
+      ? safeBody.subjects.map((s: unknown) => String(s).trim()).filter(Boolean)
+      : String(safeBody.subjects).split(',').map(s => s.trim()).filter(Boolean);
+  const assignedClasses =
+    safeBody.assignedClasses === undefined
+      ? teacher.assignedClasses
+      : Array.isArray(safeBody.assignedClasses)
+      ? safeBody.assignedClasses.map((c: unknown) => String(c).trim()).filter(Boolean)
+      : String(safeBody.assignedClasses).split(',').map(c => c.trim()).filter(Boolean);
+  Object.assign(teacher, safeBody, {
+    tenantId,
+    id: teacher.id,
+    subjects,
+    assignedClasses,
+    experienceYears:
+      safeBody.experienceYears !== undefined && Number.isFinite(Number(safeBody.experienceYears))
+        ? Number(safeBody.experienceYears)
+        : teacher.experienceYears,
+  });
+  res.json(teacher);
+});
+
+app.delete('/api/school/teachers/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+
+  if (isPostgresConfigured()) {
+    try {
+      const ready = await ensurePostgresReady(db.students, db.teachers);
+      if (!ready) {
+        res.status(503).json({ error: getDbStatus().error || 'PostgreSQL connection unavailable.' });
+        return;
+      }
+      const removed = await pgDeleteTeacher(tenantId, req.params.id);
+      if (!removed) {
+        res.status(404).json({ error: 'Teacher not found for this school.' });
+        return;
+      }
+      res.status(204).end();
+      return;
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete teacher from PostgreSQL.' });
+      return;
+    }
+  }
+
+  const idx = db.teachers.findIndex(t => t.id === req.params.id && t.tenantId === tenantId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Teacher not found for this school.' });
+    return;
+  }
+  db.teachers.splice(idx, 1);
+  res.status(204).end();
 });
 
 app.get('/api/school/attendance', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -1206,8 +1464,12 @@ app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRe
 });
 
 // Healthcheck for Render & container orchestrators
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok' });
+app.get('/api/health', async (_req: Request, res: Response) => {
+  if (isPostgresConfigured()) {
+    await ensurePostgresReady(db.students, db.teachers);
+  }
+  const dbStatus = getDbStatus();
+  res.json({ status: 'ok', database: { mode: dbStatus.mode, connected: dbStatus.connected } });
 });
 
 // Vite middleware integration in dev mode

@@ -28,6 +28,7 @@ public class HealthController {
             Long tenantCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM tenants", Long.class);
             Long planCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM subscription_plans", Long.class);
             Long studentCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM students", Long.class);
+            Long teacherCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM teachers", Long.class);
             Long attendanceCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM attendance_records", Long.class);
             Long meetingCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM video_meetings", Long.class);
 
@@ -36,6 +37,7 @@ public class HealthController {
                     "tenants", tenantCount != null ? tenantCount : 0L,
                     "plans", planCount != null ? planCount : 0L,
                     "students", studentCount != null ? studentCount : 0L,
+                    "teachers", teacherCount != null ? teacherCount : 0L,
                     "attendance", attendanceCount != null ? attendanceCount : 0L,
                     "videoMeetings", meetingCount != null ? meetingCount : 0L
             ));
@@ -51,6 +53,7 @@ public class HealthController {
                 "/api/platform/plans",
                 "/api/platform/subscriptions",
                 "/api/school/students",
+                "/api/school/teachers",
                 "/api/school/attendance",
                 "/api/school/syllabus",
                 "/api/school/homework",
