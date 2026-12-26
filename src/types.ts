@@ -308,6 +308,13 @@ export interface AttendanceRecord {
   remarks?: string;
 }
 
+export interface MediaAttachment {
+  name: string;
+  url: string;
+  type?: 'image' | 'video' | 'file';
+  mimeType?: string;
+}
+
 export interface Homework {
   id: string;
   tenantId: string;
@@ -321,7 +328,7 @@ export interface Homework {
   teacherName: string;
   assignedDate: string;
   dueDate: string;
-  attachments: { name: string; url: string }[];
+  attachments: MediaAttachment[];
   submissionsCount: number;
   totalStudents: number;
 }
@@ -338,6 +345,7 @@ export interface ClassSyllabus {
   completionPercentage: number;
   status: 'Planned' | 'In Progress' | 'Completed';
   targetDate: string;
+  attachments?: MediaAttachment[];
 }
 
 export interface Examination {
@@ -399,6 +407,9 @@ export interface NotificationItem {
   status: 'Sent' | 'Delivered' | 'Failed' | 'Pending';
   sentAt: string;
   category: 'Absence' | 'VideoClass' | 'Timetable' | 'Homework' | 'Exam' | 'Fee' | 'General' | 'Emergency';
+  deliveryReason?: string;
+  targetEmails?: string[];
+  targetPhones?: string[];
 }
 
 export interface AuditLog {

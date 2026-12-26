@@ -25,6 +25,9 @@ import {
   Menu,
   Pencil,
   Trash2,
+  Upload,
+  Image as ImageIcon,
+  Film,
 } from 'lucide-react';
 import type {
   User,
@@ -52,6 +55,7 @@ import type {
   FeeInvoice,
   NotificationItem,
   SchoolModuleKey,
+  MediaAttachment,
 } from './types';
 import {
   initialSubscriptionPlans,
@@ -86,16 +90,20 @@ import { VideoClassroomModal, toLiveKitRoomName } from './components/school/Vide
 import {
   assignPlatformSubscription,
   createPlatformPlan,
+  createSchoolFee,
   createSchoolHomework,
   createSchoolStudent,
   createSchoolSyllabus,
   createSchoolTeacher,
+  createSchoolTimetable,
   deleteSchoolStudent,
   deleteSchoolTeacher,
+  deleteSchoolTimetable,
   dispatchSchoolNotifications,
   endSchoolVideoMeeting,
   ensureBackendAuth,
   ensureBackendAuthWithError,
+  fetchNotificationProviderStatus,
   fetchPlatformInvoices,
   fetchPlatformPlans,
   fetchPlatformSubscriptions,
@@ -108,6 +116,7 @@ import {
   fetchSchoolStudents,
   fetchSchoolSyllabus,
   fetchSchoolTeachers,
+  fetchSchoolTimetables,
   fetchSchoolVideoMeetings,
   markPlatformInvoicePaid,
   markSchoolAttendance,
@@ -120,9 +129,11 @@ import {
   updatePlatformPlan,
   updatePlatformTenant,
   updatePlatformTenantStatus,
+  updateSchoolHomework,
   updateSchoolStudent,
   updateSchoolSyllabus,
   updateSchoolTeacher,
+  uploadSchoolMedia,
   type ApiResult,
 } from './lib/apiClient';
 
@@ -261,6 +272,13 @@ export default function App() {
   const [showSyllabusModal, setShowSyllabusModal] = useState(false);
   const [showHomeworkModal, setShowHomeworkModal] = useState(false);
   const [showMarksModal, setShowMarksModal] = useState(false);
+  const [showTimetableModal, setShowTimetableModal] = useState(false);
+  const [showFeeModal, setShowFeeModal] = useState(false);
+  const [uploadingSyllabusMedia, setUploadingSyllabusMedia] = useState(false);
+  const [uploadingHomeworkMedia, setUploadingHomeworkMedia] = useState(false);
+  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
+  const [notifProviderStatus, setNotifProviderStatus] = useState<{ emailConfigured: boolean; whatsappConfigured: boolean } | null>(null);
   const [activeVideoRoom, setActiveVideoRoom] = useState<VideoMeeting | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -327,6 +345,7 @@ export default function App() {
     completionPercentage: 25,
     status: 'In Progress' as ClassSyllabus['status'],
     targetDate: '2027-01-15',
+    attachments: [] as MediaAttachment[],
   });
 
   const [newHomeworkForm, setNewHomeworkForm] = useState({
@@ -336,6 +355,27 @@ export default function App() {
     section: 'A',
     description: '',
     dueDate: '2026-12-30',
+    attachments: [] as MediaAttachment[],
+  });
+
+  const [newTimetableForm, setNewTimetableForm] = useState({
+    dayOfWeek: 'Monday' as TimetableEntry['dayOfWeek'],
+    periodNumber: 1,
+    startTime: '09:00',
+    endTime: '09:45',
+    className: 'Grade 10',
+    section: 'A',
+    subject: 'Advanced Mathematics',
+    teacherId: '',
+    roomNumber: 'Room 101',
+  });
+
+  const [newFeeForm, setNewFeeForm] = useState({
+    studentId: '',
+    term: 'Term 2 Tuition Fee 2026-27',
+    dueDate: '2027-01-15',
+    totalAmount: 1200,
+    status: 'Pending' as FeeInvoice['status'],
   });
 
   const [newMarksForm, setNewMarksForm] = useState({
@@ -437,7 +477,9 @@ export default function App() {
     [store.notifications, activeTenant.id]
   );
 
-  const hasModule = (key: SchoolModuleKey) => activeTenant.enabledModules.includes(key);
+  const hasModule = (key: SchoolModuleKey) =>
+    activeTenant.enabledModules.includes(key) ||
+    (key === 'video_classes' && activeTenant.status === 'Trial');
 
   const persistOrReport = <T,>(
     action: () => Promise<ApiResult<T>>,
@@ -551,9 +593,22 @@ export default function App() {
         setStore(prev => ({ ...prev, fees: res.data! }));
       }
     });
+    void fetchSchoolTimetables().then(res => {
+      if (res.ok && Array.isArray(res.data)) {
+        setStore(prev => ({
+          ...prev,
+          timetables: [...res.data!, ...prev.timetables.filter(t => t.tenantId !== tenantId)],
+        }));
+      }
+    });
     void fetchSchoolNotifications().then(res => {
       if (res.ok && Array.isArray(res.data)) {
         setStore(prev => ({ ...prev, notifications: res.data! }));
+      }
+    });
+    void fetchNotificationProviderStatus().then(res => {
+      if (res.ok && res.data) {
+        setNotifProviderStatus(res.data);
       }
     });
   };
@@ -657,7 +712,10 @@ export default function App() {
       subscriptionStartDate: payload.subscriptionStartDate || new Date().toISOString().split('T')[0],
       subscriptionExpiryDate: payload.subscriptionExpiryDate || '2027-12-21',
       status: payload.status || 'Trial',
-      enabledModules: [...plan.modules],
+      enabledModules:
+        (payload.status || 'Trial') === 'Trial' && !plan.modules.includes('video_classes')
+          ? [...plan.modules, 'video_classes']
+          : [...plan.modules],
       dashboardUrl: `/s/${slug}`,
       createdAt: new Date().toISOString().split('T')[0],
       totalTeachersCount: 0,
@@ -1330,15 +1388,25 @@ export default function App() {
     );
   };
 
-  const handleDispatchSummary = (res: { notifications: NotificationItem[]; summary: { totalDispatched: number; liveDelivered: number; queuedPreview: number; emailConfigured: boolean; whatsappConfigured: boolean } }) => {
+  const handleDispatchSummary = (res: { notifications: NotificationItem[]; summary: { totalDispatched: number; liveDelivered: number; queuedPreview: number; failedCount?: number; failureReasons?: string[]; emailConfigured: boolean; whatsappConfigured: boolean } }) => {
+    setNotifProviderStatus({
+      emailConfigured: res.summary.emailConfigured,
+      whatsappConfigured: res.summary.whatsappConfigured,
+    });
     setStore(prev => ({
       ...prev,
       notifications: [...res.notifications, ...prev.notifications],
     }));
+    const failed = res.summary.failedCount || 0;
+    const reasonText = res.summary.failureReasons?.length ? ` Reason: ${res.summary.failureReasons[0]}` : '';
     if (res.summary.liveDelivered > 0) {
-      setStatusNotice(`Sent ${res.summary.liveDelivered} live notification(s)${res.summary.queuedPreview > 0 ? ` (${res.summary.queuedPreview} queued awaiting provider keys)` : ''}.`);
+      setBannerError(null);
+      setStatusNotice(`Sent ${res.summary.liveDelivered} live notification(s)${res.summary.queuedPreview > 0 ? ` (${res.summary.queuedPreview} pending provider keys)` : ''}${failed > 0 ? ` (${failed} failed).${reasonText}` : '.'}`);
+    } else if (failed > 0) {
+      setBannerError(`Live delivery failed for ${failed} notification(s).${reasonText}`);
+      setStatusNotice(null);
     } else {
-      setStatusNotice(`Recorded ${res.summary.totalDispatched} notification(s) as Pending preview. Configure RESEND_API_KEY / EMAIL_FROM or WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID on the server for live delivery.`);
+      setStatusNotice(`Saved ${res.summary.totalDispatched} notification(s) as Pending. Server Email/WhatsApp API keys are not set—use the Open Email / Open WhatsApp buttons below to send immediately.`);
     }
   };
 
@@ -1525,6 +1593,187 @@ export default function App() {
     persistOrReport(() => paySchoolFee(id));
   };
 
+  const handleCreateFee = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetStudent = scopedStudents.find(s => s.id === newFeeForm.studentId) ?? scopedStudents[0];
+    if (!targetStudent) {
+      setBannerError('Please add a student before creating a fee invoice.');
+      return;
+    }
+    const amount = Number(newFeeForm.totalAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setBannerError('Fee amount must be greater than 0.');
+      return;
+    }
+    const isPaid = newFeeForm.status === 'Paid';
+    const invoice: FeeInvoice = {
+      id: `fee_${Date.now()}`,
+      tenantId: activeTenant.id,
+      invoiceNo: `INV-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
+      studentId: targetStudent.id,
+      studentName: targetStudent.name,
+      className: `${targetStudent.className}-${targetStudent.section}`,
+      term: newFeeForm.term.trim(),
+      dueDate: newFeeForm.dueDate,
+      totalAmount: amount,
+      paidAmount: isPaid ? amount : 0,
+      status: newFeeForm.status,
+      items: [{ description: newFeeForm.term.trim(), amount }],
+      ...(isPaid ? { paymentDate: new Date().toISOString().split('T')[0] } : {}),
+    };
+    setStore(prev => ({ ...prev, fees: [invoice, ...prev.fees] }));
+    persistOrReport(
+      () => createSchoolFee(invoice),
+      saved => {
+        setStore(prev => ({
+          ...prev,
+          fees: prev.fees.map(f => (f.id === invoice.id ? { ...f, ...saved } : f)),
+        }));
+      }
+    );
+    setStatusNotice(`Created fee invoice for ${targetStudent.name}.`);
+    setShowFeeModal(false);
+    setNewFeeForm(f => ({ ...f, term: 'Term 2 Tuition Fee 2026-27', totalAmount: 1200, status: 'Pending' }));
+  };
+
+  const handleCreateTimetable = (e: React.FormEvent) => {
+    e.preventDefault();
+    const teacher = scopedTeachers.find(t => t.id === newTimetableForm.teacherId) ?? scopedTeachers[0];
+    const entry: TimetableEntry = {
+      id: `tt_${Date.now()}`,
+      tenantId: activeTenant.id,
+      classId: scopedClasses[0]?.id ?? 'c1',
+      className: newTimetableForm.className.trim(),
+      section: newTimetableForm.section.trim(),
+      dayOfWeek: newTimetableForm.dayOfWeek,
+      periodNumber: Number(newTimetableForm.periodNumber) || 1,
+      startTime: newTimetableForm.startTime,
+      endTime: newTimetableForm.endTime,
+      subject: newTimetableForm.subject.trim(),
+      teacherId: teacher?.id ?? 'unassigned',
+      teacherName: teacher?.name ?? 'TBD',
+      roomNumber: newTimetableForm.roomNumber.trim() || 'Room 101',
+    };
+    setStore(prev => ({ ...prev, timetables: [...prev.timetables, entry] }));
+    persistOrReport(
+      () => createSchoolTimetable(entry),
+      saved => {
+        setStore(prev => ({
+          ...prev,
+          timetables: prev.timetables.map(t => (t.id === entry.id ? { ...t, ...saved } : t)),
+        }));
+      }
+    );
+    setStatusNotice(`Added ${entry.subject} on ${entry.dayOfWeek} (${entry.startTime}–${entry.endTime}).`);
+    setShowTimetableModal(false);
+    setNewTimetableForm(f => ({ ...f, periodNumber: f.periodNumber + 1 }));
+  };
+
+  const handleDeleteTimetable = (id: string) => {
+    setStore(prev => ({ ...prev, timetables: prev.timetables.filter(t => t.id !== id) }));
+    persistOrReport(() => deleteSchoolTimetable(id));
+  };
+
+  const isSafeMediaUrl = (url: string) =>
+    url.startsWith('/api/uploads/') || url.startsWith('https://') || url.startsWith('http://');
+
+  const handleUploadMediaFiles = async (
+    files: FileList | null,
+    target: 'syllabus' | 'homework'
+  ) => {
+    if (!files || files.length === 0) return;
+    setMediaUploadError(null);
+    if (target === 'syllabus') setUploadingSyllabusMedia(true);
+    else setUploadingHomeworkMedia(true);
+
+    try {
+      const auth = await ensureBackendAuthWithError(currentUser.email);
+      if (!auth.ok) {
+        setMediaUploadError(auth.error || 'Authentication failed before upload.');
+        return;
+      }
+      setActiveTenantHeader(activeTenant.id);
+
+      const uploaded: MediaAttachment[] = [];
+      for (const file of Array.from(files)) {
+        const res = await uploadSchoolMedia(file);
+        if (!res.ok || !res.data) {
+          setMediaUploadError(res.error || `Failed to upload ${file.name}.`);
+          continue;
+        }
+        uploaded.push(res.data);
+      }
+
+      if (uploaded.length > 0) {
+        if (target === 'syllabus') {
+          setNewSyllabusForm(prev => ({ ...prev, attachments: [...prev.attachments, ...uploaded] }));
+        } else {
+          setNewHomeworkForm(prev => ({ ...prev, attachments: [...prev.attachments, ...uploaded] }));
+        }
+      }
+    } catch (err) {
+      setMediaUploadError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      if (target === 'syllabus') setUploadingSyllabusMedia(false);
+      else setUploadingHomeworkMedia(false);
+    }
+  };
+
+  const handleAttachToExistingCard = async (
+    files: FileList | null,
+    kind: 'syllabus' | 'homework',
+    itemId: string
+  ) => {
+    if (!files || files.length === 0) return;
+    setBannerError(null);
+    setUploadingCardId(itemId);
+    try {
+      const auth = await ensureBackendAuthWithError(currentUser.email);
+      if (!auth.ok) {
+        setBannerError(auth.error || 'Authentication failed before upload.');
+        return;
+      }
+      setActiveTenantHeader(activeTenant.id);
+      const uploaded: MediaAttachment[] = [];
+      for (const file of Array.from(files)) {
+        const res = await uploadSchoolMedia(file);
+        if (!res.ok || !res.data) {
+          setBannerError(res.error || `Failed to upload ${file.name}.`);
+          continue;
+        }
+        uploaded.push(res.data);
+      }
+      if (uploaded.length === 0) return;
+
+      if (kind === 'syllabus') {
+        const existing = store.syllabus.find(s => s.id === itemId && s.tenantId === activeTenant.id);
+        const nextAttachments = [...(existing?.attachments || []), ...uploaded];
+        setStore(prev => ({
+          ...prev,
+          syllabus: prev.syllabus.map(s =>
+            s.id === itemId && s.tenantId === activeTenant.id ? { ...s, attachments: nextAttachments } : s
+          ),
+        }));
+        persistOrReport(() => updateSchoolSyllabus(itemId, { attachments: nextAttachments }));
+      } else {
+        const existing = store.homework.find(h => h.id === itemId && h.tenantId === activeTenant.id);
+        const nextAttachments = [...(existing?.attachments || []), ...uploaded];
+        setStore(prev => ({
+          ...prev,
+          homework: prev.homework.map(h =>
+            h.id === itemId && h.tenantId === activeTenant.id ? { ...h, attachments: nextAttachments } : h
+          ),
+        }));
+        persistOrReport(() => updateSchoolHomework(itemId, { attachments: nextAttachments }));
+      }
+      setStatusNotice(`Attached ${uploaded.length} file(s).`);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Failed to upload attachment.');
+    } finally {
+      setUploadingCardId(null);
+    }
+  };
+
   const handleMarkAttendance = (e: React.FormEvent) => {
     e.preventDefault();
     const targetStudent = scopedStudents.find(s => s.id === newAttendanceForm.studentId) ?? scopedStudents[0];
@@ -1582,10 +1831,12 @@ export default function App() {
       completionPercentage: Number(newSyllabusForm.completionPercentage),
       status: newSyllabusForm.status,
       targetDate: newSyllabusForm.targetDate,
+      attachments: newSyllabusForm.attachments,
     };
     setStore(prev => ({ ...prev, syllabus: [syllabusItem, ...prev.syllabus] }));
     persistOrReport(() => createSchoolSyllabus(syllabusItem));
-    setNewSyllabusForm(f => ({ ...f, unitTitle: '', topics: '' }));
+    setNewSyllabusForm(f => ({ ...f, unitTitle: '', topics: '', attachments: [] }));
+    setMediaUploadError(null);
     setShowSyllabusModal(false);
   };
 
@@ -1616,13 +1867,14 @@ export default function App() {
       teacherName: currentUser.name,
       assignedDate: new Date().toISOString().split('T')[0],
       dueDate: newHomeworkForm.dueDate,
-      attachments: [],
+      attachments: newHomeworkForm.attachments,
       submissionsCount: 0,
       totalStudents: scopedStudents.length,
     };
     setStore(prev => ({ ...prev, homework: [hw, ...prev.homework] }));
     persistOrReport(() => createSchoolHomework(hw));
-    setNewHomeworkForm(f => ({ ...f, title: '', description: '' }));
+    setNewHomeworkForm(f => ({ ...f, title: '', description: '', attachments: [] }));
+    setMediaUploadError(null);
     setShowHomeworkModal(false);
   };
 
@@ -2147,8 +2399,13 @@ export default function App() {
 
                   {activeTab === 'video' && (
                     <div className="space-y-5">
-                      <div className="flex items-center justify-between">
-                        <h2 className="text-2xl font-semibold text-white">Live Video Classes</h2>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h2 className="text-2xl font-semibold text-white">Live Video Classes</h2>
+                          {activeTenant.status === 'Trial' && (
+                            <p className="text-xs text-emerald-400 mt-1">Included during your Trial period.</p>
+                          )}
+                        </div>
                         <button onClick={() => setShowScheduleVideo(true)} className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500">Schedule Class</button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -2181,8 +2438,22 @@ export default function App() {
 
                   {activeTab === 'timetable' && (
                     <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Smart Timetable</h2>
-                      <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="text-2xl font-semibold text-white">Smart Timetable</h2>
+                        <button
+                          onClick={() => {
+                            if (scopedTeachers[0] && !newTimetableForm.teacherId) {
+                              setNewTimetableForm(f => ({ ...f, teacherId: scopedTeachers[0].id }));
+                            }
+                            setShowTimetableModal(true);
+                          }}
+                          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Add Period</span>
+                        </button>
+                      </div>
+                      <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-x-auto">
                         <table className="w-full text-left border-collapse text-sm">
                           <thead>
                             <tr className="border-b border-slate-800 text-xs text-slate-400">
@@ -2190,7 +2461,9 @@ export default function App() {
                               <th className="py-3 px-4 font-medium">Time</th>
                               <th className="py-3 px-4 font-medium">Class</th>
                               <th className="py-3 px-4 font-medium">Subject</th>
-                              <th className="py-3 px-5 font-medium">Teacher</th>
+                              <th className="py-3 px-4 font-medium">Teacher</th>
+                              <th className="py-3 px-4 font-medium">Room</th>
+                              <th className="py-3 px-5 font-medium text-right">Action</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/80 text-xs">
@@ -2200,9 +2473,28 @@ export default function App() {
                                 <td className="py-3 px-4 font-mono text-slate-300">{t.startTime} – {t.endTime}</td>
                                 <td className="py-3 px-4 text-slate-300">{t.className}-{t.section}</td>
                                 <td className="py-3 px-4 text-indigo-300">{t.subject}</td>
-                                <td className="py-3 px-5 text-slate-300">{t.teacherName}</td>
+                                <td className="py-3 px-4 text-slate-300">{t.teacherName}</td>
+                                <td className="py-3 px-4 text-slate-400">{t.roomNumber}</td>
+                                <td className="py-3 px-5 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTimetable(t.id)}
+                                    className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1"
+                                    title="Delete period"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                </td>
                               </tr>
                             ))}
+                            {scopedTimetables.length === 0 && (
+                              <tr>
+                                <td colSpan={7} className="py-6 px-5 text-center text-slate-500">
+                                  No timetable periods added yet. Click &ldquo;Add Period&rdquo; to schedule classes.
+                                </td>
+                              </tr>
+                            )}
                           </tbody>
                         </table>
                       </div>
@@ -2298,6 +2590,53 @@ export default function App() {
                                 />
                                 <span className="text-xs font-mono text-slate-400">Due {s.targetDate}</span>
                               </div>
+                              {s.attachments && s.attachments.length > 0 && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
+                                  {s.attachments.map((att, idx) => {
+                                    const safeUrl = att?.url && isSafeMediaUrl(att.url) ? att.url : '';
+                                    const isVideo = att.type === 'video' || att.mimeType === 'video/mp4' || /\.mp4(\?|$)/i.test(safeUrl);
+                                    const isImage = att.type === 'image' || (att.mimeType?.startsWith('image/') ?? false) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(safeUrl);
+                                    if (!safeUrl || (!isVideo && !isImage)) {
+                                      return (
+                                        <div key={`${att.name}-${idx}`} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-2 text-xs text-slate-300 flex items-center gap-1.5">
+                                          <FileCheck className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                                          <span className="truncate">{att.name}</span>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <div key={`${att.url}-${idx}`} className="bg-slate-950 border border-slate-800 rounded-md overflow-hidden">
+                                        {isVideo ? (
+                                          <video src={safeUrl} controls preload="metadata" className="w-full h-36 object-cover bg-black" />
+                                        ) : (
+                                          <img src={safeUrl} alt={att.name} className="w-full h-36 object-cover" />
+                                        )}
+                                        <div className="px-2 py-1.5 text-[11px] text-slate-400 truncate flex items-center gap-1.5">
+                                          {isVideo ? <Film className="w-3 h-3 text-indigo-400 shrink-0" /> : <ImageIcon className="w-3 h-3 text-emerald-400 shrink-0" />}
+                                          <span className="truncate">{att.name}</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+                                <label className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>{uploadingCardId === s.id ? 'Uploading...' : 'Attach Image / MP4'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,.jpg,.jpeg,.png,.webp,.gif,.mp4"
+                                    multiple
+                                    disabled={uploadingCardId === s.id}
+                                    onChange={e => {
+                                      void handleAttachToExistingCard(e.target.files, 'syllabus', s.id);
+                                      e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -2311,7 +2650,54 @@ export default function App() {
                               <p className="text-xs text-slate-400">{h.subject} · {h.className}-{h.section} · Due {h.dueDate}</p>
                               <h3 className="font-semibold text-white">{h.title}</h3>
                               <p className="text-xs text-slate-300">{h.description}</p>
-                              <p className="text-xs text-slate-400 pt-2">Submissions: {h.submissionsCount} / {h.totalStudents}</p>
+                              {h.attachments && h.attachments.length > 0 && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                                  {h.attachments.map((att, idx) => {
+                                    const safeUrl = att?.url && isSafeMediaUrl(att.url) ? att.url : '';
+                                    const isVideo = att.type === 'video' || att.mimeType === 'video/mp4' || /\.mp4(\?|$)/i.test(safeUrl);
+                                    const isImage = att.type === 'image' || (att.mimeType?.startsWith('image/') ?? false) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(safeUrl);
+                                    if (!safeUrl || (!isVideo && !isImage)) {
+                                      return (
+                                        <div key={`${att.name}-${idx}`} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-2 text-xs text-slate-300 flex items-center gap-1.5">
+                                          <FileCheck className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                                          <span className="truncate">{att.name}</span>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <div key={`${att.url}-${idx}`} className="bg-slate-950 border border-slate-800 rounded-md overflow-hidden">
+                                        {isVideo ? (
+                                          <video src={safeUrl} controls preload="metadata" className="w-full h-36 object-cover bg-black" />
+                                        ) : (
+                                          <img src={safeUrl} alt={att.name} className="w-full h-36 object-cover" />
+                                        )}
+                                        <div className="px-2 py-1.5 text-[11px] text-slate-400 truncate flex items-center gap-1.5">
+                                          {isVideo ? <Film className="w-3 h-3 text-indigo-400 shrink-0" /> : <ImageIcon className="w-3 h-3 text-emerald-400 shrink-0" />}
+                                          <span className="truncate">{att.name}</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                                <p className="text-xs text-slate-400">Submissions: {h.submissionsCount} / {h.totalStudents}</p>
+                                <label className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>{uploadingCardId === h.id ? 'Uploading...' : 'Attach Image / MP4'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,.jpg,.jpeg,.png,.webp,.gif,.mp4"
+                                    multiple
+                                    disabled={uploadingCardId === h.id}
+                                    onChange={e => {
+                                      void handleAttachToExistingCard(e.target.files, 'homework', h.id);
+                                      e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -2364,7 +2750,21 @@ export default function App() {
 
                   {activeTab === 'fees' && (
                     <div className="space-y-5">
-                      <h2 className="text-2xl font-semibold text-white">Fee Management</h2>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="text-2xl font-semibold text-white">Fee Management</h2>
+                        <button
+                          onClick={() => {
+                            if (scopedStudents[0] && !newFeeForm.studentId) {
+                              setNewFeeForm(f => ({ ...f, studentId: scopedStudents[0].id }));
+                            }
+                            setShowFeeModal(true);
+                          }}
+                          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Add Fee Invoice</span>
+                        </button>
+                      </div>
                       <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
@@ -2414,35 +2814,72 @@ export default function App() {
                           <span>Send Notification</span>
                         </button>
                       </div>
+                      {notifProviderStatus && (!notifProviderStatus.emailConfigured || !notifProviderStatus.whatsappConfigured) && (
+                        <div className="bg-amber-950/40 border border-amber-800/60 rounded-lg px-4 py-3 text-xs text-amber-200 space-y-1">
+                          <p className="font-medium">Automatic server delivery needs provider keys:</p>
+                          <p className="text-amber-300/90">
+                            {!notifProviderStatus.emailConfigured && 'Email: add RESEND_API_KEY and EMAIL_FROM on the server. '}
+                            {!notifProviderStatus.whatsappConfigured && 'WhatsApp: add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID on the server.'}
+                          </p>
+                          <p className="text-amber-300/80">Until then, use the Open Email / Open WhatsApp links on each pending message to send directly.</p>
+                        </div>
+                      )}
                       <div className="bg-slate-900 border border-slate-800 rounded-lg divide-y divide-slate-800/80">
                         {scopedNotifications.length === 0 ? (
                           <p className="p-5 text-xs text-slate-400">No notifications sent yet.</p>
                         ) : (
-                          scopedNotifications.map(n => (
-                            <div key={n.id} className="p-4 text-xs flex flex-wrap justify-between gap-4">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-sm font-medium text-white">{n.title}</p>
-                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-indigo-300 text-[10px] font-medium">
-                                    {n.recipientType}{n.recipientCount ? ` (${n.recipientCount})` : ''}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
-                                    {n.category}
-                                  </span>
+                          scopedNotifications.map(n => {
+                            const emailList = n.targetEmails?.length ? n.targetEmails : [];
+                            const phoneList = n.targetPhones?.length ? n.targetPhones.map(p => p.replace(/[^0-9]/g, '')).filter(p => p.length >= 8) : [];
+                            const mailtoHref = emailList.length > 0
+                              ? `mailto:${encodeURIComponent(emailList[0])}?${emailList.length > 1 ? `bcc=${encodeURIComponent(emailList.slice(1).join(','))}&` : ''}subject=${encodeURIComponent(n.title)}&body=${encodeURIComponent(n.message)}`
+                              : '';
+                            const waHref = phoneList.length > 0
+                              ? `https://wa.me/${phoneList[0]}?text=${encodeURIComponent(`${n.title}\n\n${n.message}`)}`
+                              : `https://wa.me/?text=${encodeURIComponent(`${n.title}\n\n${n.message}`)}`;
+                            return (
+                              <div key={n.id} className="p-4 text-xs flex flex-wrap justify-between gap-4">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm font-medium text-white">{n.title}</p>
+                                    <span className="px-2 py-0.5 rounded bg-slate-800 text-indigo-300 text-[10px] font-medium">
+                                      {n.recipientType}{n.recipientCount ? ` (${n.recipientCount})` : ''}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                      {n.category}
+                                    </span>
+                                  </div>
+                                  <p className="text-slate-400">{n.message}</p>
+                                  {n.recipientName && (
+                                    <p className="text-[11px] text-slate-500">Recipients: {n.recipientName}</p>
+                                  )}
+                                  {n.deliveryReason && n.status !== 'Delivered' && (
+                                    <p className="text-[11px] text-amber-400/90">{n.deliveryReason}</p>
+                                  )}
+                                  {n.status !== 'Delivered' && (
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                      {n.channel === 'Email' && mailtoHref && (
+                                        <a href={mailtoHref} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 text-[11px] font-medium">
+                                          Open Email App
+                                        </a>
+                                      )}
+                                      {n.channel === 'WhatsApp' && (
+                                        <a href={waHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-300 text-[11px] font-medium">
+                                          Open WhatsApp
+                                        </a>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
-                                <p className="text-slate-400 mt-1">{n.message}</p>
-                                {n.recipientName && (
-                                  <p className="text-[11px] text-slate-500 mt-1">Recipients: {n.recipientName}</p>
-                                )}
+                                <div className="text-right shrink-0">
+                                  <p className={n.status === 'Delivered' ? 'text-emerald-400 font-medium' : n.status === 'Failed' ? 'text-rose-400 font-medium' : 'text-amber-400 font-medium'}>
+                                    {n.channel} · {n.status}
+                                  </p>
+                                  <p className="font-mono text-slate-500 mt-1">{n.sentAt}</p>
+                                </div>
                               </div>
-                              <div className="text-right shrink-0">
-                                <p className={n.status === 'Delivered' ? 'text-emerald-400 font-medium' : n.status === 'Failed' ? 'text-rose-400 font-medium' : 'text-amber-400 font-medium'}>
-                                  {n.channel} · {n.status}
-                                </p>
-                                <p className="font-mono text-slate-500 mt-1">{n.sentAt}</p>
-                              </div>
-                            </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -2705,9 +3142,57 @@ export default function App() {
                 <input type="number" min={0} max={100} placeholder="Completion %" value={newSyllabusForm.completionPercentage} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, completionPercentage: Number(e.target.value) })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
                 <input type="date" value={newSyllabusForm.targetDate} onChange={e => setNewSyllabusForm({ ...newSyllabusForm, targetDate: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               </div>
+              <div className="space-y-2">
+                <label className="flex items-center justify-center gap-2 w-full bg-slate-950 border border-dashed border-slate-700 hover:border-indigo-500 rounded-lg px-3 py-2.5 text-xs text-slate-300 cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4 text-indigo-400" />
+                  <span>{uploadingSyllabusMedia ? 'Uploading media...' : 'Upload Images or MP4 Videos (max 5MB img / 25MB mp4)'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,.jpg,.jpeg,.png,.webp,.gif,.mp4"
+                    multiple
+                    disabled={uploadingSyllabusMedia}
+                    onChange={e => {
+                      void handleUploadMediaFiles(e.target.files, 'syllabus');
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {mediaUploadError && <p className="text-xs text-rose-400">{mediaUploadError}</p>}
+                {newSyllabusForm.attachments.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {newSyllabusForm.attachments.map((att, idx) => (
+                      <div key={`${att.url}-${idx}`} className="relative bg-slate-950 border border-slate-800 rounded-md overflow-hidden">
+                        {isSafeMediaUrl(att.url) && (
+                          att.type === 'video' ? (
+                            <video src={att.url} controls preload="metadata" className="w-full h-24 object-cover bg-black" />
+                          ) : (
+                            <img src={att.url} alt={att.name} className="w-full h-24 object-cover" />
+                          )
+                        )}
+                        <div className="flex items-center justify-between gap-1.5 px-2 py-1 text-[11px] text-slate-300">
+                          <span className="truncate">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewSyllabusForm(prev => ({
+                                ...prev,
+                                attachments: prev.attachments.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="text-slate-500 hover:text-rose-400 shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowSyllabusModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Syllabus</button>
+                <button type="button" onClick={() => { setMediaUploadError(null); setShowSyllabusModal(false); }} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" disabled={uploadingSyllabusMedia} className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg disabled:opacity-50">Save Syllabus</button>
               </div>
             </form>
           </div>
@@ -2727,9 +3212,57 @@ export default function App() {
                 <input type="date" required value={newHomeworkForm.dueDate} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, dueDate: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
               </div>
               <textarea required rows={3} placeholder="Instructions & problem set" value={newHomeworkForm.description} onChange={e => setNewHomeworkForm({ ...newHomeworkForm, description: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div className="space-y-2">
+                <label className="flex items-center justify-center gap-2 w-full bg-slate-950 border border-dashed border-slate-700 hover:border-indigo-500 rounded-lg px-3 py-2.5 text-xs text-slate-300 cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4 text-indigo-400" />
+                  <span>{uploadingHomeworkMedia ? 'Uploading media...' : 'Upload Images or MP4 Videos (max 5MB img / 25MB mp4)'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,.jpg,.jpeg,.png,.webp,.gif,.mp4"
+                    multiple
+                    disabled={uploadingHomeworkMedia}
+                    onChange={e => {
+                      void handleUploadMediaFiles(e.target.files, 'homework');
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {mediaUploadError && <p className="text-xs text-rose-400">{mediaUploadError}</p>}
+                {newHomeworkForm.attachments.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {newHomeworkForm.attachments.map((att, idx) => (
+                      <div key={`${att.url}-${idx}`} className="relative bg-slate-950 border border-slate-800 rounded-md overflow-hidden">
+                        {isSafeMediaUrl(att.url) && (
+                          att.type === 'video' ? (
+                            <video src={att.url} controls preload="metadata" className="w-full h-24 object-cover bg-black" />
+                          ) : (
+                            <img src={att.url} alt={att.name} className="w-full h-24 object-cover" />
+                          )
+                        )}
+                        <div className="flex items-center justify-between gap-1.5 px-2 py-1 text-[11px] text-slate-300">
+                          <span className="truncate">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewHomeworkForm(prev => ({
+                                ...prev,
+                                attachments: prev.attachments.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="text-slate-500 hover:text-rose-400 shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowHomeworkModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Publish Homework</button>
+                <button type="button" onClick={() => { setMediaUploadError(null); setShowHomeworkModal(false); }} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" disabled={uploadingHomeworkMedia} className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg disabled:opacity-50">Publish Homework</button>
               </div>
             </form>
           </div>
@@ -2780,6 +3313,161 @@ export default function App() {
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setShowMarksModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
                 <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Marks</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Timetable Entry Modal */}
+      {showTimetableModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-lg space-y-4">
+            <h3 className="text-lg font-semibold text-white">Add Timetable Period</h3>
+            <form onSubmit={handleCreateTimetable} className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Day</label>
+                  <select
+                    value={newTimetableForm.dayOfWeek}
+                    onChange={e => setNewTimetableForm({ ...newTimetableForm, dayOfWeek: e.target.value as TimetableEntry['dayOfWeek'] })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  >
+                    {(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const).map(day => (
+                      <option key={day} value={day}>{day}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Period #</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    required
+                    value={newTimetableForm.periodNumber}
+                    onChange={e => setNewTimetableForm({ ...newTimetableForm, periodNumber: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Start Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={newTimetableForm.startTime}
+                    onChange={e => setNewTimetableForm({ ...newTimetableForm, startTime: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">End Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={newTimetableForm.endTime}
+                    onChange={e => setNewTimetableForm({ ...newTimetableForm, endTime: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <input required placeholder="Class" value={newTimetableForm.className} onChange={e => setNewTimetableForm({ ...newTimetableForm, className: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Section" value={newTimetableForm.section} onChange={e => setNewTimetableForm({ ...newTimetableForm, section: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+                <input required placeholder="Room" value={newTimetableForm.roomNumber} onChange={e => setNewTimetableForm({ ...newTimetableForm, roomNumber: e.target.value })} className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              </div>
+              <input required placeholder="Subject" value={newTimetableForm.subject} onChange={e => setNewTimetableForm({ ...newTimetableForm, subject: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white" />
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Teacher</label>
+                <select
+                  value={newTimetableForm.teacherId || scopedTeachers[0]?.id || ''}
+                  onChange={e => setNewTimetableForm({ ...newTimetableForm, teacherId: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  {scopedTeachers.length === 0 && <option value="">TBD</option>}
+                  {scopedTeachers.map(t => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowTimetableModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Save Period</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Fee Invoice Modal */}
+      {showFeeModal && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 w-full max-w-md space-y-4">
+            <h3 className="text-lg font-semibold text-white">Add Fee Invoice</h3>
+            <form onSubmit={handleCreateFee} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Student</label>
+                <select
+                  required
+                  value={newFeeForm.studentId || scopedStudents[0]?.id || ''}
+                  onChange={e => setNewFeeForm({ ...newFeeForm, studentId: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  {scopedStudents.map(s => (
+                    <option key={s.id} value={s.id}>{s.name} ({s.className}-{s.section})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Term / Description</label>
+                <input
+                  required
+                  placeholder="e.g. Term 2 Tuition Fee 2026-27"
+                  value={newFeeForm.term}
+                  onChange={e => setNewFeeForm({ ...newFeeForm, term: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Amount ($)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    required
+                    value={newFeeForm.totalAmount}
+                    onChange={e => setNewFeeForm({ ...newFeeForm, totalAmount: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={newFeeForm.dueDate}
+                    onChange={e => setNewFeeForm({ ...newFeeForm, dueDate: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Initial Status</label>
+                <select
+                  value={newFeeForm.status}
+                  onChange={e => setNewFeeForm({ ...newFeeForm, status: e.target.value as FeeInvoice['status'] })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="Pending">Pending</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowFeeModal(false)} className="px-4 py-2 text-xs text-slate-400">Cancel</button>
+                <button type="submit" className="px-4 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg">Create Invoice</button>
               </div>
             </form>
           </div>

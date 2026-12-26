@@ -4,6 +4,7 @@ import type {
   ExamResult,
   FeeInvoice,
   Homework,
+  MediaAttachment,
   NotificationItem,
   SchoolModuleKey,
   Student,
@@ -13,6 +14,7 @@ import type {
   Tenant,
   TenantStatus,
   TenantSubscription,
+  TimetableEntry,
   VideoMeeting,
 } from '../types';
 
@@ -576,6 +578,16 @@ export async function createSchoolHomework(homework: Partial<Homework>): Promise
   });
 }
 
+export async function updateSchoolHomework(
+  id: string,
+  updates: Partial<Homework>
+): Promise<ApiResult<Homework>> {
+  return apiFetch<Homework>(`/api/school/homework/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+}
+
 export async function fetchSchoolExamResults(): Promise<ApiResult<ExamResult[]>> {
   const res = await apiFetch<any[]>('/api/school/exam-results');
   if (!res.ok || !res.data) return res as ApiResult<ExamResult[]>;
@@ -653,6 +665,84 @@ export async function fetchSchoolFees(): Promise<ApiResult<FeeInvoice[]>> {
   return apiFetch<FeeInvoice[]>('/api/school/fees');
 }
 
+export async function createSchoolFee(fee: Partial<FeeInvoice>): Promise<ApiResult<FeeInvoice>> {
+  return apiFetch<FeeInvoice>('/api/school/fees', {
+    method: 'POST',
+    body: JSON.stringify(fee),
+  });
+}
+
+export async function fetchSchoolTimetables(): Promise<ApiResult<TimetableEntry[]>> {
+  return apiFetch<TimetableEntry[]>('/api/school/timetables');
+}
+
+export async function createSchoolTimetable(
+  entry: Partial<TimetableEntry>
+): Promise<ApiResult<TimetableEntry>> {
+  return apiFetch<TimetableEntry>('/api/school/timetables', {
+    method: 'POST',
+    body: JSON.stringify(entry),
+  });
+}
+
+export async function deleteSchoolTimetable(id: string): Promise<ApiResult<void>> {
+  return apiFetch<void>(`/api/school/timetables/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function uploadSchoolMedia(file: File): Promise<ApiResult<MediaAttachment>> {
+  const extMimeMap: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    mp4: 'video/mp4',
+  };
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const rawType = (file.type || '').trim().toLowerCase();
+  const normalizedType = rawType === 'image/jpg' ? 'image/jpeg' : rawType || extMimeMap[ext] || '';
+
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4'];
+  if (!allowed.includes(normalizedType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Only PNG, JPEG, WebP, GIF images and MP4 videos are supported.',
+    };
+  }
+  const maxBytes = normalizedType === 'video/mp4' ? 25 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    return {
+      ok: false,
+      status: 413,
+      error: `File exceeds the ${normalizedType === 'video/mp4' ? 25 : 5} MB upload limit.`,
+    };
+  }
+
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read selected file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const res = await apiFetch<MediaAttachment>('/api/school/uploads', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: file.name,
+      mimeType: normalizedType,
+      dataBase64,
+    }),
+  });
+  if (res.ok && res.data && res.data.url.startsWith('/api/')) {
+    const base = getApiBaseUrl();
+    return { ...res, data: { ...res.data, url: `${base}${res.data.url}` } };
+  }
+  return res;
+}
+
 export async function paySchoolFee(id: string): Promise<ApiResult<FeeInvoice>> {
   return apiFetch<FeeInvoice>(`/api/school/fees/${encodeURIComponent(id)}/pay`, {
     method: 'POST',
@@ -696,12 +786,23 @@ export interface DispatchNotificationsPayload {
   presentStudentIds?: string[];
 }
 
+export interface NotificationProviderStatus {
+  emailConfigured: boolean;
+  whatsappConfigured: boolean;
+}
+
+export async function fetchNotificationProviderStatus(): Promise<ApiResult<NotificationProviderStatus>> {
+  return apiFetch<NotificationProviderStatus>('/api/school/notifications/status');
+}
+
 export interface DispatchNotificationsResponse {
   notifications: NotificationItem[];
   summary: {
     totalDispatched: number;
     liveDelivered: number;
     queuedPreview: number;
+    failedCount?: number;
+    failureReasons?: string[];
     emailConfigured: boolean;
     whatsappConfigured: boolean;
   };

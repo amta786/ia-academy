@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { AccessToken } from 'livekit-server-sdk';
@@ -53,7 +54,43 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Id'],
 }));
-app.use(express.json());
+const defaultJsonParser = express.json({ limit: '2mb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/api/school/uploads') {
+    next();
+    return;
+  }
+  defaultJsonParser(req, res, next);
+});
+
+const UPLOAD_DIR = path.resolve(__dirname, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const ALLOWED_MEDIA_MIME: Record<string, { ext: string; type: 'image' | 'video'; maxBytes: number }> = {
+  'image/jpeg': { ext: 'jpg', type: 'image', maxBytes: 5 * 1024 * 1024 },
+  'image/png': { ext: 'png', type: 'image', maxBytes: 5 * 1024 * 1024 },
+  'image/webp': { ext: 'webp', type: 'image', maxBytes: 5 * 1024 * 1024 },
+  'image/gif': { ext: 'gif', type: 'image', maxBytes: 5 * 1024 * 1024 },
+  'video/mp4': { ext: 'mp4', type: 'video', maxBytes: 25 * 1024 * 1024 },
+};
+
+const matchesMagicBytes = (buf: Buffer, mimeType: string): boolean => {
+  if (buf.length < 12) return false;
+  switch (mimeType) {
+    case 'image/jpeg':
+      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    case 'image/png':
+      return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    case 'image/gif':
+      return buf.subarray(0, 4).toString('ascii') === 'GIF8';
+    case 'image/webp':
+      return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    case 'video/mp4':
+      return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+    default:
+      return false;
+  }
+};
 
 // Ephemeral HMAC signing secret (use process.env.JWT_SECRET in production)
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -1030,7 +1067,14 @@ app.patch('/api/school/syllabus/:id', requireAuth, (req: AuthedRequest, res: Res
     res.status(404).json({ error: 'Syllabus item not found' });
     return;
   }
-  Object.assign(item, req.body, { tenantId });
+  const { tenantId: _ignored, id: _ignoredId, ...safeBody } = req.body || {};
+  const allowedKeys = ['className', 'section', 'subject', 'unitTitle', 'topics', 'completionPercentage', 'status', 'targetDate', 'attachments'];
+  for (const key of allowedKeys) {
+    if (key in safeBody) {
+      (item as any)[key] = safeBody[key];
+    }
+  }
+  item.tenantId = tenantId;
   res.json(item);
 });
 
@@ -1047,6 +1091,25 @@ app.post('/api/school/homework', requireAuth, (req: AuthedRequest, res: Response
   const created = { id: body.id || `hw_${Date.now()}`, ...body, tenantId };
   db.homework.unshift(created);
   res.status(201).json(created);
+});
+
+app.patch('/api/school/homework/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const item = db.homework.find(h => h.id === req.params.id && h.tenantId === tenantId);
+  if (!item) {
+    res.status(404).json({ error: 'Homework item not found' });
+    return;
+  }
+  const { tenantId: _ignored, id: _ignoredId, ...safeBody } = req.body || {};
+  const allowedKeys = ['title', 'description', 'subject', 'className', 'section', 'dueDate', 'attachments'];
+  for (const key of allowedKeys) {
+    if (key in safeBody) {
+      (item as any)[key] = safeBody[key];
+    }
+  }
+  item.tenantId = tenantId;
+  res.json(item);
 });
 
 app.get('/api/school/exam-results', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -1162,10 +1225,168 @@ app.post('/api/school/video-meetings/:id/end', requireAuth, (req: AuthedRequest,
   res.json(meeting);
 });
 
+app.post(
+  '/api/school/uploads',
+  express.json({ limit: '36mb' }),
+  requireAuth,
+  (req: AuthedRequest, res: Response) => {
+    const tenantId = resolveTenantScope(req, res);
+    if (!tenantId) return;
+
+    const rawMimeInput = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+    const rawMime = rawMimeInput === 'image/jpg' ? 'image/jpeg' : rawMimeInput;
+    const rule = ALLOWED_MEDIA_MIME[rawMime];
+    if (!rule) {
+      res.status(400).json({ error: 'Only PNG, JPEG, WebP, GIF images and MP4 videos are allowed.' });
+      return;
+    }
+
+    const rawBase64 = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64.trim() : '';
+    const cleaned = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+    if (!cleaned) {
+      res.status(400).json({ error: 'File content is missing.' });
+      return;
+    }
+
+    const buffer = Buffer.from(cleaned, 'base64');
+    if (buffer.length === 0 || buffer.length > rule.maxBytes) {
+      const maxMb = Math.round(rule.maxBytes / (1024 * 1024));
+      res.status(413).json({ error: `File exceeds the ${maxMb} MB limit for ${rule.type} uploads.` });
+      return;
+    }
+
+    if (!matchesMagicBytes(buffer, rawMime)) {
+      res.status(400).json({ error: 'File content does not match the declared image or MP4 format.' });
+      return;
+    }
+
+    const safeFileName = `${crypto.randomUUID()}.${rule.ext}`;
+    const targetPath = path.resolve(UPLOAD_DIR, safeFileName);
+    if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid upload path.' });
+      return;
+    }
+
+    fs.writeFileSync(targetPath, buffer);
+    const originalName =
+      typeof req.body?.name === 'string' && req.body.name.trim()
+        ? req.body.name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120)
+        : safeFileName;
+
+    res.status(201).json({
+      name: originalName,
+      url: `/api/uploads/${safeFileName}`,
+      type: rule.type,
+      mimeType: rawMime,
+      size: buffer.length,
+    });
+  }
+);
+
+app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+  const filename = String(req.params.filename || '');
+  if (!/^[a-f0-9-]+\.(jpg|png|webp|gif|mp4)$/i.test(filename)) {
+    res.status(400).json({ error: 'Invalid file name.' });
+    return;
+  }
+  const resolved = path.resolve(UPLOAD_DIR, filename);
+  if (!resolved.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'Uploaded file not found.' });
+    return;
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(resolved);
+});
+
+app.get('/api/school/timetables', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json(db.timetables.filter(t => t.tenantId === tenantId));
+});
+
+app.post('/api/school/timetables', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const { tenantId: _ignored, ...safeBody } = req.body || {};
+  const subject = typeof safeBody.subject === 'string' ? safeBody.subject.trim() : '';
+  const className = typeof safeBody.className === 'string' ? safeBody.className.trim() : '';
+  if (!subject || !className) {
+    res.status(400).json({ error: 'Subject and class are required for timetable entries.' });
+    return;
+  }
+  const validDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayOfWeek = validDays.includes(safeBody.dayOfWeek) ? safeBody.dayOfWeek : 'Monday';
+  const created = {
+    id: safeBody.id || `tt_${Date.now()}`,
+    tenantId,
+    classId: safeBody.classId || 'c1',
+    className,
+    section: typeof safeBody.section === 'string' && safeBody.section.trim() ? safeBody.section.trim() : 'A',
+    dayOfWeek,
+    periodNumber: Number.isFinite(Number(safeBody.periodNumber)) ? Number(safeBody.periodNumber) : 1,
+    startTime: typeof safeBody.startTime === 'string' && safeBody.startTime.trim() ? safeBody.startTime.trim() : '09:00',
+    endTime: typeof safeBody.endTime === 'string' && safeBody.endTime.trim() ? safeBody.endTime.trim() : '09:45',
+    subject,
+    teacherId: typeof safeBody.teacherId === 'string' ? safeBody.teacherId : '',
+    teacherName: typeof safeBody.teacherName === 'string' && safeBody.teacherName.trim() ? safeBody.teacherName.trim() : 'TBD',
+    roomNumber: typeof safeBody.roomNumber === 'string' ? safeBody.roomNumber.trim() : 'Room 101',
+  };
+  db.timetables.unshift(created);
+  res.status(201).json(created);
+});
+
+app.delete('/api/school/timetables/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const idx = db.timetables.findIndex(t => t.id === req.params.id && t.tenantId === tenantId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Timetable entry not found.' });
+    return;
+  }
+  db.timetables.splice(idx, 1);
+  res.status(204).end();
+});
+
 app.get('/api/school/fees', requireAuth, (req: AuthedRequest, res: Response) => {
   const tenantId = resolveTenantScope(req, res);
   if (!tenantId) return;
   res.json(db.fees.filter(f => f.tenantId === tenantId));
+});
+
+app.post('/api/school/fees', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  const tenant = db.tenants.find(t => t.id === tenantId);
+  const { tenantId: _ignored, ...safeBody } = req.body || {};
+  const studentName = typeof safeBody.studentName === 'string' ? safeBody.studentName.trim() : '';
+  const term = typeof safeBody.term === 'string' ? safeBody.term.trim() : '';
+  const totalAmount = Number(safeBody.totalAmount);
+  if (!studentName || !term || !Number.isFinite(totalAmount) || totalAmount <= 0) {
+    res.status(400).json({ error: 'Student, fee term/description, and a positive amount are required.' });
+    return;
+  }
+  const status = (['Paid', 'Partial', 'Overdue', 'Pending'].includes(safeBody.status) ? safeBody.status : 'Pending') as 'Paid' | 'Partial' | 'Overdue' | 'Pending';
+  const paidAmount = status === 'Paid' ? totalAmount : Number.isFinite(Number(safeBody.paidAmount)) ? Math.max(0, Math.min(totalAmount, Number(safeBody.paidAmount))) : 0;
+  const created = {
+    id: safeBody.id || `fee_${Date.now()}`,
+    tenantId,
+    invoiceNo:
+      typeof safeBody.invoiceNo === 'string' && safeBody.invoiceNo.trim()
+        ? safeBody.invoiceNo.trim()
+        : `INV-${tenant?.schoolCode || 'SCH'}-${Math.floor(1000 + Math.random() * 9000)}`,
+    studentId: typeof safeBody.studentId === 'string' ? safeBody.studentId : '',
+    studentName,
+    className: typeof safeBody.className === 'string' ? safeBody.className : '',
+    term,
+    dueDate: typeof safeBody.dueDate === 'string' && safeBody.dueDate.trim() ? safeBody.dueDate.trim() : new Date().toISOString().split('T')[0],
+    totalAmount,
+    paidAmount,
+    status,
+    items: Array.isArray(safeBody.items) && safeBody.items.length > 0 ? safeBody.items : [{ description: term, amount: totalAmount }],
+    paymentDate: status === 'Paid' ? new Date().toISOString().split('T')[0] : undefined,
+  };
+  db.fees.unshift(created);
+  res.status(201).json(created);
 });
 
 app.post('/api/school/fees/:id/pay', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -1197,11 +1418,27 @@ app.post('/api/school/notifications', requireAuth, (req: AuthedRequest, res: Res
   res.status(201).json(created);
 });
 
-async function sendEmailIfConfigured(recipients: string[], subject: string, body: string): Promise<'Live' | 'Queued' | 'Failed'> {
+app.get('/api/school/notifications/status', requireAuth, (req: AuthedRequest, res: Response) => {
+  const tenantId = resolveTenantScope(req, res);
+  if (!tenantId) return;
+  res.json({
+    emailConfigured: Boolean((process.env.RESEND_API_KEY || '').trim() && (process.env.EMAIL_FROM || '').trim()),
+    whatsappConfigured: Boolean((process.env.WHATSAPP_ACCESS_TOKEN || '').trim() && (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim()),
+  });
+});
+
+type DeliveryOutcome = { mode: 'Live' | 'Queued' | 'Failed'; reason?: string };
+
+async function sendEmailIfConfigured(recipients: string[], subject: string, body: string): Promise<DeliveryOutcome> {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   const from = (process.env.EMAIL_FROM || '').trim();
-  const validEmails = recipients.map(e => e.trim()).filter(e => e.includes('@'));
-  if (!apiKey || !from || validEmails.length === 0) return 'Queued';
+  const validEmails = Array.from(new Set(recipients.map(e => String(e || '').trim()).filter(e => e.includes('@'))));
+  if (!apiKey || !from) {
+    return { mode: 'Queued', reason: 'RESEND_API_KEY or EMAIL_FROM is not configured on the server.' };
+  }
+  if (validEmails.length === 0) {
+    return { mode: 'Failed', reason: 'No valid recipient email addresses found.' };
+  }
   try {
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -1216,19 +1453,27 @@ async function sendEmailIfConfigured(recipients: string[], subject: string, body
         text: body,
       }),
     });
-    return resp.ok ? 'Live' : 'Failed';
-  } catch {
-    return 'Failed';
+    if (resp.ok) return { mode: 'Live' };
+    const errText = await resp.text().catch(() => '');
+    return { mode: 'Failed', reason: `Email provider error (${resp.status})${errText ? `: ${errText.slice(0, 140)}` : ''}` };
+  } catch (err) {
+    return { mode: 'Failed', reason: err instanceof Error ? err.message : 'Email request failed.' };
   }
 }
 
-async function sendWhatsAppIfConfigured(phones: string[], text: string): Promise<'Live' | 'Queued' | 'Failed'> {
+async function sendWhatsAppIfConfigured(phones: string[], text: string): Promise<DeliveryOutcome> {
   const token = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
   const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-  const validPhones = phones.map(p => p.replace(/[^0-9]/g, '')).filter(p => p.length >= 8);
-  if (!token || !phoneNumberId || validPhones.length === 0) return 'Queued';
+  const validPhones = Array.from(new Set(phones.map(p => String(p || '').replace(/[^0-9]/g, '')).filter(p => p.length >= 8)));
+  if (!token || !phoneNumberId) {
+    return { mode: 'Queued', reason: 'WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured on the server.' };
+  }
+  if (validPhones.length === 0) {
+    return { mode: 'Failed', reason: 'No valid recipient phone numbers (with country code) found.' };
+  }
   try {
-    let anyOk = false;
+    let sentCount = 0;
+    let lastError = '';
     for (const to of validPhones.slice(0, 50)) {
       const resp = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`, {
         method: 'POST',
@@ -1243,11 +1488,16 @@ async function sendWhatsAppIfConfigured(phones: string[], text: string): Promise
           text: { body: text },
         }),
       });
-      if (resp.ok) anyOk = true;
+      if (resp.ok) {
+        sentCount += 1;
+      } else {
+        const errText = await resp.text().catch(() => '');
+        lastError = `WhatsApp API error (${resp.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`;
+      }
     }
-    return anyOk ? 'Live' : 'Failed';
-  } catch {
-    return 'Failed';
+    return sentCount > 0 ? { mode: 'Live' } : { mode: 'Failed', reason: lastError || 'WhatsApp delivery failed.' };
+  } catch (err) {
+    return { mode: 'Failed', reason: err instanceof Error ? err.message : 'WhatsApp request failed.' };
   }
 }
 
@@ -1265,8 +1515,17 @@ app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRe
     return;
   }
 
-  const tenantStudents = db.students.filter(s => s.tenantId === tenantId);
-  const tenantTeachers = db.teachers.filter(t => t.tenantId === tenantId);
+  let tenantStudents = db.students.filter(s => s.tenantId === tenantId);
+  let tenantTeachers = db.teachers.filter(t => t.tenantId === tenantId);
+  if (isPostgresConfigured()) {
+    try {
+      await ensurePostgresReady(db.students, db.teachers);
+      tenantStudents = await pgListStudents(tenantId);
+      tenantTeachers = await pgListTeachers(tenantId);
+    } catch {
+      // fall back to in-memory records if Postgres query fails
+    }
+  }
   const meeting = body.meetingId
     ? db.videoMeetings.find(m => m.id === body.meetingId && m.tenantId === tenantId)
     : undefined;
@@ -1421,17 +1680,26 @@ app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRe
   const createdItems: any[] = [];
   let liveCount = 0;
   let queuedCount = 0;
+  let failedCount = 0;
+  const failureReasons: string[] = [];
 
   for (const cohort of cohorts) {
     for (const channel of channels) {
-      let deliveryMode: 'Live' | 'Queued' | 'Failed' = 'Queued';
+      let outcome: DeliveryOutcome = { mode: 'Queued', reason: `${channel} provider is not configured on the server.` };
       if (channel === 'Email') {
-        deliveryMode = await sendEmailIfConfigured(cohort.emails, cohort.title, cohort.message);
+        outcome = await sendEmailIfConfigured(cohort.emails, cohort.title, cohort.message);
       } else if (channel === 'WhatsApp') {
-        deliveryMode = await sendWhatsAppIfConfigured(cohort.phones, `${cohort.title}\n\n${cohort.message}`);
+        outcome = await sendWhatsAppIfConfigured(cohort.phones, `${cohort.title}\n\n${cohort.message}`);
       }
-      if (deliveryMode === 'Live') liveCount += 1;
-      else queuedCount += 1;
+      if (outcome.mode === 'Live') liveCount += 1;
+      else if (outcome.mode === 'Failed') {
+        failedCount += 1;
+        if (outcome.reason && !failureReasons.includes(outcome.reason)) {
+          failureReasons.push(outcome.reason);
+        }
+      } else {
+        queuedCount += 1;
+      }
       const item = {
         id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         tenantId,
@@ -1440,11 +1708,14 @@ app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRe
         recipientType: cohort.recipientType,
         recipientName: cohort.recipientName,
         recipientCount: cohort.count,
-        deliveryMode: (deliveryMode === 'Live' ? 'Live' : 'Queued') as 'Live' | 'Queued',
+        deliveryMode: (outcome.mode === 'Live' ? 'Live' : 'Queued') as 'Live' | 'Queued',
         channel,
-        status: (deliveryMode === 'Live' ? 'Delivered' : deliveryMode === 'Failed' ? 'Failed' : 'Pending') as 'Delivered' | 'Failed' | 'Pending',
+        status: (outcome.mode === 'Live' ? 'Delivered' : outcome.mode === 'Failed' ? 'Failed' : 'Pending') as 'Delivered' | 'Failed' | 'Pending',
         sentAt: new Date().toLocaleString(),
         category: cohort.category,
+        ...(outcome.reason ? { deliveryReason: outcome.reason } : {}),
+        ...(channel === 'Email' && cohort.emails.length > 0 ? { targetEmails: cohort.emails.slice(0, 25) } : {}),
+        ...(channel === 'WhatsApp' && cohort.phones.length > 0 ? { targetPhones: cohort.phones.slice(0, 25) } : {}),
       };
       db.notifications.unshift(item);
       createdItems.push(item);
@@ -1457,10 +1728,25 @@ app.post('/api/school/notifications/dispatch', requireAuth, async (req: AuthedRe
       totalDispatched: createdItems.length,
       liveDelivered: liveCount,
       queuedPreview: queuedCount,
-      emailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
-      whatsappConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
+      failedCount,
+      failureReasons,
+      emailConfigured: Boolean((process.env.RESEND_API_KEY || '').trim() && (process.env.EMAIL_FROM || '').trim()),
+      whatsappConfigured: Boolean((process.env.WHATSAPP_ACCESS_TOKEN || '').trim() && (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim()),
     },
   });
+});
+
+// Return clean JSON errors for oversized or malformed request bodies
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    res.status(413).json({ error: 'Uploaded file is too large for the server limit (max 5 MB image / 25 MB MP4).' });
+    return;
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    res.status(400).json({ error: 'Invalid JSON payload.' });
+    return;
+  }
+  next(err);
 });
 
 // Healthcheck for Render & container orchestrators
